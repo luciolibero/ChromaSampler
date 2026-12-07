@@ -1,0 +1,59 @@
+name: Build ChromaSampler (VST3 / AU)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    name: macOS (AU + VST3 + Standalone)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: >
+          cmake -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCHROMA_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run DSP Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Upload macOS Plugins (AU + VST3)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChromaSampler-macOS
+          path: |
+            build/ChromaSampler_artefacts/Release/AU/ChromaSampler.component
+            build/ChromaSampler_artefacts/Release/VST3/ChromaSampler.vst3
+            build/ChromaSampler_artefacts/Release/Standalone/ChromaSampler.app
+
+  build-windows:
+    name: Windows (VST3 + Standalone)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -A x64 -DCHROMA_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run DSP Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload Windows Plugins (VST3)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChromaSampler-Windows
+          path: |
+            build/ChromaSampler_artefacts/Release/VST3/ChromaSampler.vst3
+            build/ChromaSampler_artefacts/Release/Standalone/ChromaSampler.exe

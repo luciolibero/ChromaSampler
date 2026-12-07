@@ -1,0 +1,113 @@
+#pragma once
+
+#include "DSP/SampleBufferData.h"
+#include "DSP/SamplerEngine.h"
+#include "DSP/SamplerParameters.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
+#include <vector>
+
+class ChromaSamplerAudioProcessor : public juce::AudioProcessor
+{
+public:
+    ChromaSamplerAudioProcessor();
+    ~ChromaSamplerAudioProcessor() override;
+
+    // AudioProcessor lifecycle
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override;
+
+    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    using juce::AudioProcessor::processBlock;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    // Editor
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    // Plugin metadata
+    const juce::String getName() const override
+    {
+    #ifdef JucePlugin_Name
+        return JucePlugin_Name;
+    #else
+        return "ChromaSampler";
+    #endif
+    }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    // Programs (unused, single-program modern plugin)
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+
+    // DAW state persistence
+    void getStateInformation(juce::MemoryBlock& destData) override;
+    void setStateInformation(const void* data, int sizeInBytes) override;
+
+    // Sample loading API (call from message thread)
+    bool loadSampleFromFile(const juce::File& file,
+                            juce::String& errorMessage,
+                            bool resetRegionToFull = true);
+    void setSampleData(chroma::SampleBufferPtr newSample);
+    void clearSample();
+    chroma::SampleBufferPtr getCurrentSample() const;
+    uint32_t getSampleChangeCounter() const noexcept { return sampleChangeCounter.load(std::memory_order_acquire); }
+
+    /**
+     * Frees any previously replaced sample buffers that are no longer referenced
+     * by active audio voices. Safe to call periodically on the message thread.
+     */
+    void garbageCollectRetiredSamples();
+
+    juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
+    const juce::AudioProcessorValueTreeState& getAPVTS() const noexcept { return apvts; }
+
+    chroma::SamplerEngine& getEngine() noexcept { return engine; }
+    const chroma::SamplerEngine& getEngine() const noexcept { return engine; }
+
+    juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
+    juce::String getSupportedAudioWildcard() const;
+
+    chroma::SamplerParamsSnapshot readCurrentParameters() const noexcept;
+
+private:
+    juce::AudioProcessorValueTreeState apvts;
+    chroma::SamplerEngine engine;
+    juce::AudioFormatManager formatManager;
+    juce::MidiKeyboardState keyboardState;
+
+    // Thread-safe sample swapping without audio-thread deallocation
+    mutable juce::SpinLock sampleLock;
+    chroma::SampleBufferPtr activeSample;
+    std::vector<chroma::SampleBufferPtr> retiredSamples;
+    std::atomic<uint32_t> sampleChangeCounter { 0 };
+
+    // Cached atomic parameter pointers for real-time processBlock reads
+    std::atomic<float>* paramSampleIn        = nullptr;
+    std::atomic<float>* paramSampleOut       = nullptr;
+    std::atomic<float>* paramLoopEnabled     = nullptr;
+    std::atomic<float>* paramLoopCrossfade   = nullptr;
+    std::atomic<float>* paramReverse         = nullptr;
+    std::atomic<float>* paramAttack          = nullptr;
+    std::atomic<float>* paramDecay           = nullptr;
+    std::atomic<float>* paramSustain         = nullptr;
+    std::atomic<float>* paramRelease         = nullptr;
+    std::atomic<float>* paramFilterMode      = nullptr;
+    std::atomic<float>* paramFilterCutoff    = nullptr;
+    std::atomic<float>* paramFilterResonance = nullptr;
+    std::atomic<float>* paramVelSensitivity  = nullptr;
+    std::atomic<float>* paramVelCurve        = nullptr;
+    std::atomic<float>* paramRootNote        = nullptr;
+    std::atomic<float>* paramTune            = nullptr;
+    std::atomic<float>* paramOutputGain      = nullptr;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChromaSamplerAudioProcessor)
+};

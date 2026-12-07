@@ -1,0 +1,124 @@
+#pragma once
+
+#include "PluginProcessor.h"
+#include "UI/EnvelopePreview.h"
+#include "UI/FilterPreview.h"
+#include "UI/SamplerLookAndFeel.h"
+#include "UI/VelocityCurveDisplay.h"
+#include "UI/WaveformDisplay.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <memory>
+
+class ChromaSamplerAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                          private juce::Timer
+{
+public:
+    explicit ChromaSamplerAudioProcessorEditor(ChromaSamplerAudioProcessor&);
+    ~ChromaSamplerAudioProcessorEditor() override;
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+private:
+    struct LabeledKnob : public juce::Component
+    {
+        juce::Slider slider;
+        juce::Label caption;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+
+        void setup(juce::AudioProcessorValueTreeState& apvts,
+                   const juce::String& paramId,
+                   const juce::String& labelText,
+                   juce::Colour accentColour,
+                   bool compact = false);
+
+        void resized() override;
+    };
+
+    class StereoPeakMeter : public juce::Component
+    {
+    public:
+        void setLevels(float left, float right);
+        void paint(juce::Graphics& g) override;
+
+    private:
+        float levelL = 0.0f;
+        float levelR = 0.0f;
+    };
+
+    void timerCallback() override;
+    void openSampleChooser();
+    void handleSampleFileSelected(const juce::File& file);
+    void refreshSampleDisplay();
+
+    ChromaSamplerAudioProcessor& audioProcessor;
+    chroma::SamplerLookAndFeel lookAndFeel;
+
+    // Header controls
+    juce::Label titleLabel;
+    juce::Label fileInfoLabel;
+    juce::TextButton loadButton { "Load Sample" };
+    juce::Label rootNoteLabel { {}, "ROOT" };
+    juce::ComboBox rootNoteBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootNoteAttachment;
+
+    LabeledKnob tuneKnob;
+    LabeledKnob outputGainKnob;
+    StereoPeakMeter peakMeter;
+
+    // Waveform display (with zoom/pan/minimap)
+    chroma::WaveformDisplay waveformDisplay;
+
+    // Region & Loop controls
+    LabeledKnob sampleInKnob;
+    LabeledKnob sampleOutKnob;
+    LabeledKnob loopXfadeKnob;
+    juce::TextButton loopButton { "LOOP" };
+    juce::TextButton reverseButton { "REV" };
+    juce::TextButton resetRegionButton { "Reset" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> loopAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reverseAttachment;
+
+    // ADSR controls
+    chroma::EnvelopePreview envelopePreview;
+    LabeledKnob attackKnob;
+    LabeledKnob decayKnob;
+    LabeledKnob sustainKnob;
+    LabeledKnob releaseKnob;
+
+    // Filter controls
+    juce::ComboBox filterModeBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> filterModeAttachment;
+    chroma::FilterPreview filterPreview;
+    LabeledKnob filterCutoffKnob;
+    LabeledKnob filterResoKnob;
+
+    // Velocity controls
+    chroma::VelocityCurveDisplay velocityCurveDisplay;
+    LabeledKnob velSensitivityKnob;
+    LabeledKnob velCurveKnob;
+
+    // Playable mini MIDI keyboard
+    juce::MidiKeyboardComponent midiKeyboard;
+
+    // Layout rects cached for painting card backgrounds
+    juce::Rectangle<int> headerBounds;
+    juce::Rectangle<int> regionCardBounds;
+    juce::Rectangle<int> adsrCardBounds;
+    juce::Rectangle<int> filterCardBounds;
+    juce::Rectangle<int> velocityCardBounds;
+
+    std::unique_ptr<juce::FileChooser> fileChooser;
+    uint32_t lastObservedSampleCounter = 0;
+    uint32_t lastObservedVelCounter = 0;
+    float lastObservedIn = -1.0f;
+    float lastObservedOut = -1.0f;
+    float lastObservedXfade = -1.0f;
+    bool lastObservedLoop = false;
+    bool lastObservedReverse = false;
+    int gcTickCounter = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChromaSamplerAudioProcessorEditor)
+};

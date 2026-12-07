@@ -1,0 +1,8 @@
+build/
+cmake-build-*/
+.DS_Store
+*.user
+*.xcodeproj/xcuserdata/
+.vs/
+out/
+compile_commands.json
