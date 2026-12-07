@@ -7,6 +7,8 @@
 namespace
 {
 constexpr const char* kSampleFilePathProperty = "sampleFilePath";
+constexpr const char* kZonesNodeType          = "Zones";
+constexpr const char* kZoneNodeType           = "Zone";
 constexpr int64_t kMaxSampleFrames = 48000LL * 60LL * 5LL; // 5 minutes safety cap at 48 kHz
 }
 
@@ -34,9 +36,43 @@ ChromaSamplerAudioProcessor::ChromaSamplerAudioProcessor()
     paramRootNote        = apvts.getRawParameterValue(chroma::ParamIDs::rootNote);
     paramTune            = apvts.getRawParameterValue(chroma::ParamIDs::tune);
     paramOutputGain      = apvts.getRawParameterValue(chroma::ParamIDs::outputGain);
+
+    // Initialize with one full-range default zone
+    chroma::SampleZone defaultZone;
+    defaultZone.id = 1;
+    defaultZone.name = "Zone 1";
+    defaultZone.lowNote = 0;
+    defaultZone.highNote = 127;
+    defaultZone.rootNote = 60;
+    editableZones.push_back(std::move(defaultZone));
+    publishZonesSnapshot();
+
+    // Sync per-zone APVTS edits into the currently selected zone
+    for (const char* id : { chroma::ParamIDs::sampleIn,
+                            chroma::ParamIDs::sampleOut,
+                            chroma::ParamIDs::loopEnabled,
+                            chroma::ParamIDs::loopCrossfade,
+                            chroma::ParamIDs::reverse,
+                            chroma::ParamIDs::rootNote,
+                            chroma::ParamIDs::tune })
+    {
+        apvts.addParameterListener(id, this);
+    }
 }
 
-ChromaSamplerAudioProcessor::~ChromaSamplerAudioProcessor() = default;
+ChromaSamplerAudioProcessor::~ChromaSamplerAudioProcessor()
+{
+    for (const char* id : { chroma::ParamIDs::sampleIn,
+                            chroma::ParamIDs::sampleOut,
+                            chroma::ParamIDs::loopEnabled,
+                            chroma::ParamIDs::loopCrossfade,
+                            chroma::ParamIDs::reverse,
+                            chroma::ParamIDs::rootNote,
+                            chroma::ParamIDs::tune })
+    {
+        apvts.removeParameterListener(id, this);
+    }
+}
 
 void ChromaSamplerAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
@@ -91,21 +127,217 @@ void ChromaSamplerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     // Merge events from the on-screen MIDI keyboard into the incoming DAW MIDI buffer
     keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
 
-    chroma::SampleBufferPtr sampleForBlock;
+    chroma::ZoneListPtr zonesForBlock;
     {
-        const juce::SpinLock::ScopedTryLockType tryLock(sampleLock);
+        const juce::SpinLock::ScopedTryLockType tryLock(zonesLock);
         if (tryLock.isLocked())
-            sampleForBlock = activeSample;
+            zonesForBlock = activeZones;
     }
 
     const auto params = readCurrentParameters();
-    engine.processBlock(buffer, midiMessages, params, sampleForBlock);
+    engine.processBlock(buffer, midiMessages, params, zonesForBlock, selectedZoneId.load(std::memory_order_relaxed));
 }
 
-bool ChromaSamplerAudioProcessor::loadSampleFromFile(const juce::File& file,
-                                                     juce::String& errorMessage,
-                                                     bool resetRegionToFull)
+void ChromaSamplerAudioProcessor::parameterChanged(const juce::String& parameterID, float newValue)
 {
+    if (isSyncingZoneToApvts.load(std::memory_order_acquire))
+        return;
+
+    const int idx = selectedZoneIndex.load(std::memory_order_acquire);
+    if (idx < 0 || idx >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(idx)];
+    if (parameterID == chroma::ParamIDs::sampleIn)           zone.sampleIn = newValue;
+    else if (parameterID == chroma::ParamIDs::sampleOut)     zone.sampleOut = newValue;
+    else if (parameterID == chroma::ParamIDs::loopEnabled)   zone.loopEnabled = (newValue >= 0.5f);
+    else if (parameterID == chroma::ParamIDs::loopCrossfade) zone.loopCrossfade = newValue;
+    else if (parameterID == chroma::ParamIDs::reverse)       zone.reverse = (newValue >= 0.5f);
+    else if (parameterID == chroma::ParamIDs::rootNote)      zone.rootNote = std::clamp(static_cast<int>(std::lround(newValue)), 0, 127);
+    else if (parameterID == chroma::ParamIDs::tune)          zone.tuneSemitones = newValue;
+    else return;
+
+    publishZonesSnapshot();
+}
+
+void ChromaSamplerAudioProcessor::publishZonesSnapshot()
+{
+    auto snapshot = std::make_shared<const chroma::ZoneList>(editableZones);
+    chroma::ZoneListPtr previous;
+    {
+        const juce::SpinLock::ScopedLockType lock(zonesLock);
+        previous = std::move(activeZones);
+        activeZones = std::move(snapshot);
+    }
+
+    if (previous)
+        retiredZoneMaps.push_back(std::move(previous));
+
+    const int idx = std::clamp(selectedZoneIndex.load(std::memory_order_acquire),
+                               0,
+                               std::max(0, static_cast<int>(editableZones.size()) - 1));
+    selectedZoneIndex.store(idx, std::memory_order_release);
+    if (!editableZones.empty())
+        selectedZoneId.store(editableZones[static_cast<size_t>(idx)].id, std::memory_order_release);
+
+    sampleChangeCounter.fetch_add(1, std::memory_order_release);
+}
+
+void ChromaSamplerAudioProcessor::syncSelectedZoneToApvts()
+{
+    const int idx = selectedZoneIndex.load(std::memory_order_acquire);
+    if (idx < 0 || idx >= static_cast<int>(editableZones.size()))
+        return;
+
+    const auto& zone = editableZones[static_cast<size_t>(idx)];
+    isSyncingZoneToApvts.store(true, std::memory_order_release);
+
+    auto pushPlain = [this](const char* id, float plainVal)
+    {
+        if (auto* p = apvts.getParameter(id))
+            p->setValueNotifyingHost(p->convertTo0to1(plainVal));
+    };
+
+    pushPlain(chroma::ParamIDs::sampleIn, zone.sampleIn);
+    pushPlain(chroma::ParamIDs::sampleOut, zone.sampleOut);
+    pushPlain(chroma::ParamIDs::loopEnabled, zone.loopEnabled ? 1.0f : 0.0f);
+    pushPlain(chroma::ParamIDs::loopCrossfade, zone.loopCrossfade);
+    pushPlain(chroma::ParamIDs::reverse, zone.reverse ? 1.0f : 0.0f);
+    pushPlain(chroma::ParamIDs::rootNote, static_cast<float>(zone.rootNote));
+    pushPlain(chroma::ParamIDs::tune, zone.tuneSemitones);
+
+    isSyncingZoneToApvts.store(false, std::memory_order_release);
+}
+
+int ChromaSamplerAudioProcessor::addZone()
+{
+    if (static_cast<int>(editableZones.size()) >= kMaxZones)
+        return selectedZoneIndex.load(std::memory_order_acquire);
+
+    chroma::SampleZone newZone;
+    newZone.id = nextZoneId++;
+    newZone.name = "Zone " + juce::String(editableZones.size() + 1);
+
+    if (!editableZones.empty())
+    {
+        auto& prev = editableZones.back();
+        if (prev.highNote < 127)
+        {
+            newZone.lowNote = prev.highNote + 1;
+            newZone.highNote = 127;
+        }
+        else if (prev.lowNote < 60 && prev.highNote > 60)
+        {
+            // Cleanly split full-range zone at Middle C (C3 = 60)
+            prev.highNote = 59;
+            prev.rootNote = std::clamp(prev.rootNote, prev.lowNote, prev.highNote);
+            newZone.lowNote = 60;
+            newZone.highNote = 127;
+        }
+        else if (prev.highNote - prev.lowNote >= 2)
+        {
+            const int mid = (prev.lowNote + prev.highNote) / 2;
+            prev.highNote = mid;
+            prev.rootNote = std::clamp(prev.rootNote, prev.lowNote, prev.highNote);
+            newZone.lowNote = mid + 1;
+            newZone.highNote = 127;
+        }
+        else
+        {
+            newZone.lowNote = 60;
+            newZone.highNote = 127;
+        }
+    }
+
+    if (60 >= newZone.lowNote && 60 <= newZone.highNote)
+        newZone.rootNote = 60;
+    else
+        newZone.rootNote = std::clamp((newZone.lowNote + newZone.highNote) / 2, newZone.lowNote, newZone.highNote);
+
+    editableZones.push_back(std::move(newZone));
+    const int newIdx = static_cast<int>(editableZones.size()) - 1;
+    selectedZoneIndex.store(newIdx, std::memory_order_release);
+    publishZonesSnapshot();
+    syncSelectedZoneToApvts();
+    return newIdx;
+}
+
+bool ChromaSamplerAudioProcessor::removeZone(int index)
+{
+    if (editableZones.size() <= 1)
+        return false;
+
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return false;
+
+    if (editableZones[static_cast<size_t>(index)].sample)
+        retiredSamples.push_back(editableZones[static_cast<size_t>(index)].sample);
+
+    editableZones.erase(editableZones.begin() + index);
+
+    const int curSel = selectedZoneIndex.load(std::memory_order_acquire);
+    const int newSel = std::clamp(curSel >= index ? curSel - 1 : curSel,
+                                  0,
+                                  static_cast<int>(editableZones.size()) - 1);
+    selectedZoneIndex.store(newSel, std::memory_order_release);
+    publishZonesSnapshot();
+    syncSelectedZoneToApvts();
+    return true;
+}
+
+void ChromaSamplerAudioProcessor::selectZone(int index)
+{
+    if (editableZones.empty())
+        return;
+
+    const int clamped = std::clamp(index, 0, static_cast<int>(editableZones.size()) - 1);
+    if (clamped == selectedZoneIndex.load(std::memory_order_acquire))
+        return;
+
+    selectedZoneIndex.store(clamped, std::memory_order_release);
+    selectedZoneId.store(editableZones[static_cast<size_t>(clamped)].id, std::memory_order_release);
+    syncSelectedZoneToApvts();
+    sampleChangeCounter.fetch_add(1, std::memory_order_release);
+}
+
+void ChromaSamplerAudioProcessor::setZoneRange(int index, int lowNote, int highNote)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    const int lo = std::clamp(std::min(lowNote, highNote), 0, 127);
+    const int hi = std::clamp(std::max(lowNote, highNote), 0, 127);
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    if (zone.lowNote == lo && zone.highNote == hi)
+        return;
+
+    zone.lowNote = lo;
+    zone.highNote = hi;
+    publishZonesSnapshot();
+}
+
+void ChromaSamplerAudioProcessor::setZoneGainDb(int index, float gainDb)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    zone.gainDb = std::clamp(gainDb, -24.0f, 12.0f);
+    publishZonesSnapshot();
+}
+
+bool ChromaSamplerAudioProcessor::loadSampleForZone(int index,
+                                                    const juce::File& file,
+                                                    juce::String& errorMessage,
+                                                    bool resetRegionToFull)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+    {
+        errorMessage = "Invalid zone index";
+        return false;
+    }
+
     if (!file.existsAsFile())
     {
         errorMessage = "File not found: " + file.getFullPathName();
@@ -141,41 +373,60 @@ bool ChromaSamplerAudioProcessor::loadSampleFromFile(const juce::File& file,
         return false;
     }
 
-    setSampleData(std::move(data));
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    if (zone.sample)
+        retiredSamples.push_back(zone.sample);
+    zone.sample = std::move(data);
+    zone.name = file.getFileNameWithoutExtension();
 
     if (resetRegionToFull)
     {
-        if (auto* inParam = apvts.getParameter(chroma::ParamIDs::sampleIn))
-            inParam->setValueNotifyingHost(0.0f);
-        if (auto* outParam = apvts.getParameter(chroma::ParamIDs::sampleOut))
-            outParam->setValueNotifyingHost(1.0f);
+        zone.sampleIn = 0.0f;
+        zone.sampleOut = 1.0f;
     }
 
+    publishZonesSnapshot();
+    if (index == selectedZoneIndex.load(std::memory_order_acquire) && resetRegionToFull)
+        syncSelectedZoneToApvts();
+
+    garbageCollectRetiredSamples();
     errorMessage.clear();
     return true;
 }
 
+void ChromaSamplerAudioProcessor::setZoneSampleData(int index, chroma::SampleBufferPtr newSample)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    if (zone.sample)
+        retiredSamples.push_back(zone.sample);
+    zone.sample = std::move(newSample);
+    if (zone.sample && zone.sample->displayName.isNotEmpty())
+        zone.name = zone.sample->displayName;
+
+    publishZonesSnapshot();
+    garbageCollectRetiredSamples();
+}
+
+chroma::ZoneListPtr ChromaSamplerAudioProcessor::getZonesSnapshot() const
+{
+    const juce::SpinLock::ScopedLockType lock(zonesLock);
+    return activeZones;
+}
+
+bool ChromaSamplerAudioProcessor::loadSampleFromFile(const juce::File& file,
+                                                     juce::String& errorMessage,
+                                                     bool resetRegionToFull)
+{
+    return loadSampleForZone(selectedZoneIndex.load(std::memory_order_acquire),
+                             file, errorMessage, resetRegionToFull);
+}
+
 void ChromaSamplerAudioProcessor::setSampleData(chroma::SampleBufferPtr newSample)
 {
-    chroma::SampleBufferPtr previous;
-    {
-        const juce::SpinLock::ScopedLockType lock(sampleLock);
-        previous = std::move(activeSample);
-        activeSample = std::move(newSample);
-    }
-
-    // Keep replaced sample alive on the message thread until audio voices drop it
-    if (previous)
-        retiredSamples.push_back(std::move(previous));
-
-    garbageCollectRetiredSamples();
-
-    if (activeSample)
-        apvts.state.setProperty(kSampleFilePathProperty, activeSample->filePath, nullptr);
-    else
-        apvts.state.removeProperty(kSampleFilePathProperty, nullptr);
-
-    sampleChangeCounter.fetch_add(1, std::memory_order_release);
+    setZoneSampleData(selectedZoneIndex.load(std::memory_order_acquire), std::move(newSample));
 }
 
 void ChromaSamplerAudioProcessor::clearSample()
@@ -185,12 +436,21 @@ void ChromaSamplerAudioProcessor::clearSample()
 
 chroma::SampleBufferPtr ChromaSamplerAudioProcessor::getCurrentSample() const
 {
-    const juce::SpinLock::ScopedLockType lock(sampleLock);
-    return activeSample;
+    auto zones = getZonesSnapshot();
+    const int idx = selectedZoneIndex.load(std::memory_order_acquire);
+    if (zones && idx >= 0 && idx < static_cast<int>(zones->size()))
+        return (*zones)[static_cast<size_t>(idx)].sample;
+    return nullptr;
 }
 
 void ChromaSamplerAudioProcessor::garbageCollectRetiredSamples()
 {
+    retiredZoneMaps.erase(
+        std::remove_if(retiredZoneMaps.begin(),
+                       retiredZoneMaps.end(),
+                       [](const chroma::ZoneListPtr& ptr) { return !ptr || ptr.use_count() == 1; }),
+        retiredZoneMaps.end());
+
     retiredSamples.erase(
         std::remove_if(retiredSamples.begin(),
                        retiredSamples.end(),
@@ -207,8 +467,39 @@ void ChromaSamplerAudioProcessor::getStateInformation(juce::MemoryBlock& destDat
 {
     auto state = apvts.copyState();
 
-    if (auto sample = getCurrentSample(); sample && sample->filePath.isNotEmpty())
-        state.setProperty(kSampleFilePathProperty, sample->filePath, nullptr);
+    // Remove any stale Zones child before writing fresh zone state
+    for (int i = state.getNumChildren() - 1; i >= 0; --i)
+    {
+        if (state.getChild(i).hasType(kZonesNodeType))
+            state.removeChild(i, nullptr);
+    }
+
+    juce::ValueTree zonesTree(kZonesNodeType);
+    zonesTree.setProperty("selectedIndex", selectedZoneIndex.load(std::memory_order_acquire), nullptr);
+
+    if (auto zones = getZonesSnapshot())
+    {
+        for (const auto& z : *zones)
+        {
+            juce::ValueTree zt(kZoneNodeType);
+            zt.setProperty("id", z.id, nullptr);
+            zt.setProperty("name", z.name, nullptr);
+            zt.setProperty("filePath", z.sample ? z.sample->filePath : juce::String(), nullptr);
+            zt.setProperty("lowNote", z.lowNote, nullptr);
+            zt.setProperty("highNote", z.highNote, nullptr);
+            zt.setProperty("rootNote", z.rootNote, nullptr);
+            zt.setProperty("sampleIn", z.sampleIn, nullptr);
+            zt.setProperty("sampleOut", z.sampleOut, nullptr);
+            zt.setProperty("loopEnabled", z.loopEnabled, nullptr);
+            zt.setProperty("loopCrossfade", z.loopCrossfade, nullptr);
+            zt.setProperty("reverse", z.reverse, nullptr);
+            zt.setProperty("tune", z.tuneSemitones, nullptr);
+            zt.setProperty("gainDb", z.gainDb, nullptr);
+            zonesTree.addChild(zt, -1, nullptr);
+        }
+    }
+
+    state.addChild(zonesTree, -1, nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -224,16 +515,91 @@ void ChromaSamplerAudioProcessor::setStateInformation(const void* data, int size
     if (!restoredTree.isValid())
         return;
 
-    const juce::String savedFilePath = restoredTree.getProperty(kSampleFilePathProperty).toString();
-    apvts.replaceState(restoredTree);
+    const auto zonesTree = restoredTree.getChildWithName(kZonesNodeType);
+    const juce::String legacyFilePath = restoredTree.getProperty(kSampleFilePathProperty).toString();
 
-    if (savedFilePath.isNotEmpty())
+    isSyncingZoneToApvts.store(true, std::memory_order_release);
+    apvts.replaceState(restoredTree);
+    isSyncingZoneToApvts.store(false, std::memory_order_release);
+
+    if (zonesTree.isValid() && zonesTree.getNumChildren() > 0)
     {
-        juce::File file(savedFilePath);
+        for (const auto& old : editableZones)
+            if (old.sample) retiredSamples.push_back(old.sample);
+        editableZones.clear();
+
+        int maxId = 0;
+        for (int i = 0; i < zonesTree.getNumChildren(); ++i)
+        {
+            const auto zt = zonesTree.getChild(i);
+            if (!zt.hasType(kZoneNodeType))
+                continue;
+
+            chroma::SampleZone z;
+            z.id            = static_cast<int>(zt.getProperty("id", i + 1));
+            z.name          = zt.getProperty("name", "Zone " + juce::String(i + 1)).toString();
+            z.lowNote       = std::clamp(static_cast<int>(zt.getProperty("lowNote", 0)), 0, 127);
+            z.highNote      = std::clamp(static_cast<int>(zt.getProperty("highNote", 127)), z.lowNote, 127);
+            z.rootNote      = std::clamp(static_cast<int>(zt.getProperty("rootNote", 60)), 0, 127);
+            z.sampleIn      = std::clamp(static_cast<float>(zt.getProperty("sampleIn", 0.0f)), 0.0f, 1.0f);
+            z.sampleOut     = std::clamp(static_cast<float>(zt.getProperty("sampleOut", 1.0f)), 0.0f, 1.0f);
+            z.loopEnabled   = static_cast<bool>(zt.getProperty("loopEnabled", false));
+            z.loopCrossfade = std::clamp(static_cast<float>(zt.getProperty("loopCrossfade", 0.05f)), 0.0f, 0.45f);
+            z.reverse       = static_cast<bool>(zt.getProperty("reverse", false));
+            z.tuneSemitones = std::clamp(static_cast<float>(zt.getProperty("tune", 0.0f)), -12.0f, 12.0f);
+            z.gainDb        = std::clamp(static_cast<float>(zt.getProperty("gainDb", 0.0f)), -24.0f, 12.0f);
+            maxId = std::max(maxId, z.id);
+
+            const juce::String filePath = zt.getProperty("filePath", "").toString();
+            editableZones.push_back(std::move(z));
+
+            if (filePath.isNotEmpty())
+            {
+                juce::File f(filePath);
+                if (f.existsAsFile())
+                {
+                    juce::String err;
+                    loadSampleForZone(static_cast<int>(editableZones.size()) - 1, f, err, false);
+                }
+            }
+        }
+
+        if (editableZones.empty())
+            editableZones.emplace_back();
+
+        nextZoneId = maxId + 1;
+        const int sel = std::clamp(static_cast<int>(zonesTree.getProperty("selectedIndex", 0)),
+                                   0,
+                                   static_cast<int>(editableZones.size()) - 1);
+        selectedZoneIndex.store(sel, std::memory_order_release);
+        publishZonesSnapshot();
+        syncSelectedZoneToApvts();
+    }
+    else if (legacyFilePath.isNotEmpty())
+    {
+        // Backward compatibility with v1 single-sample state
+        const auto snap = readCurrentParameters();
+        editableZones.clear();
+        chroma::SampleZone z;
+        z.id            = 1;
+        z.lowNote       = 0;
+        z.highNote      = 127;
+        z.rootNote      = snap.rootNote;
+        z.sampleIn      = snap.sampleIn;
+        z.sampleOut     = snap.sampleOut;
+        z.loopEnabled   = snap.loopEnabled;
+        z.loopCrossfade = snap.loopCrossfade;
+        z.reverse       = snap.reverse;
+        z.tuneSemitones = snap.tuneSemitones;
+        editableZones.push_back(std::move(z));
+        selectedZoneIndex.store(0, std::memory_order_release);
+        publishZonesSnapshot();
+
+        juce::File file(legacyFilePath);
         if (file.existsAsFile())
         {
             juce::String err;
-            loadSampleFromFile(file, err, false);
+            loadSampleForZone(0, file, err, false);
         }
     }
 }

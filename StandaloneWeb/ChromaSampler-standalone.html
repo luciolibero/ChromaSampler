@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ChromaSampler — Standalone</title>
+<title>ChromaSampler — Multi-Zone Standalone</title>
 <style>
   :root {
     --bg: #111318;
@@ -17,6 +17,7 @@
     --emerald: #34d399;
     --rose: #fb7185;
     --violet: #a78bfa;
+    --orange: #fb923c;
     --red: #f87171;
   }
 
@@ -33,7 +34,7 @@
   }
 
   .app {
-    max-width: 1180px;
+    max-width: 1200px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -41,23 +42,23 @@
   }
 
   /* Header Bar */
-  .header {
+  .header, .zone-bar {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 10px 14px;
+    padding: 9px 13px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
   }
 
   .brand {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    min-width: 190px;
+    min-width: 200px;
   }
 
   .brand-title {
@@ -83,17 +84,17 @@
   .file-status {
     font-size: 12px;
     color: var(--muted);
-    max-width: 300px;
+    max-width: 320px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .header-controls {
+  .header-controls, .zone-chips, .zone-range-ctrls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
   }
 
   .btn {
@@ -101,17 +102,19 @@
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 6px 11px;
+    padding: 6px 10px;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     transition: background 0.12s, border-color 0.12s, color 0.12s;
   }
 
-  .btn:hover {
+  .btn:hover:not(:disabled) {
     background: #272d39;
     border-color: rgba(56, 189, 248, 0.7);
   }
+
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
   .btn.primary {
     background: rgba(56, 189, 248, 0.16);
@@ -133,9 +136,34 @@
     color: var(--rose);
   }
 
-  .btn.sm {
-    padding: 3px 8px;
-    font-size: 11px;
+  .btn.sm { padding: 4px 8px; font-size: 11px; }
+
+  .zone-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+
+  .zone-chip .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .zone-chip.selected {
+    color: var(--text);
+    background: var(--panel-hdr);
+    box-shadow: 0 0 0 1px currentColor inset;
   }
 
   select {
@@ -143,7 +171,7 @@
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 5px 8px;
+    padding: 5px 7px;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -155,7 +183,7 @@
   .inline-ctrl {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     font-size: 11px;
     color: var(--muted);
     font-weight: 700;
@@ -206,7 +234,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    position: relative;
   }
 
   .wave-panel.drag-over {
@@ -222,11 +249,7 @@
     gap: 8px;
   }
 
-  .pill-group {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
+  .pill-group { display: flex; align-items: center; gap: 6px; }
 
   .status-pill {
     font-size: 10px;
@@ -242,16 +265,15 @@
 
   #waveCanvas {
     width: 100%;
-    height: 175px;
+    height: 165px;
     display: block;
     border-radius: 6px;
     background: var(--bg);
-    cursor: default;
   }
 
   #minimapCanvas {
     width: 100%;
-    height: 12px;
+    height: 11px;
     display: block;
     border-radius: 4px;
     background: var(--bg);
@@ -275,13 +297,8 @@
     gap: 10px;
   }
 
-  @media (max-width: 940px) {
-    .deck { grid-template-columns: repeat(2, 1fr); }
-  }
-
-  @media (max-width: 560px) {
-    .deck { grid-template-columns: 1fr; }
-  }
+  @media (max-width: 940px) { .deck { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .deck { grid-template-columns: 1fr; } }
 
   .card {
     background: var(--panel);
@@ -290,124 +307,42 @@
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 9px;
   }
 
-  .card-hdr {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
+  .card-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card-title { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.06em; }
+  .accent-bar { width: 3px; height: 14px; border-radius: 2px; }
 
-  .card-title {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-  }
-
-  .accent-bar {
-    width: 3px;
-    height: 14px;
-    border-radius: 2px;
-  }
-
-  .toggle-row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-  }
+  .toggle-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 
   .preview-canvas {
     width: 100%;
-    height: 70px;
+    height: 66px;
     display: block;
     border-radius: 6px;
     background: var(--bg);
     border: 1px solid var(--border);
   }
 
-  .knob-row {
-    display: grid;
-    gap: 8px;
-    align-items: end;
-    margin-top: auto;
-  }
-
+  .knob-row { display: grid; gap: 8px; align-items: end; margin-top: auto; }
   .knob-row.cols-2 { grid-template-columns: repeat(2, 1fr); }
   .knob-row.cols-3 { grid-template-columns: repeat(3, 1fr); }
   .knob-row.cols-4 { grid-template-columns: repeat(4, 1fr); }
 
-  .knob-box {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    transition: opacity 0.15s;
-  }
-
+  .knob-box { display: flex; flex-direction: column; align-items: center; gap: 4px; transition: opacity 0.15s; }
   .knob-box.dimmed { opacity: 0.42; }
+  .knob-label { font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: 0.05em; text-align: center; }
+  .knob-dial { width: 52px; height: 52px; cursor: ns-resize; }
+  .knob-val { font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; text-align: center; white-space: nowrap; }
 
-  .knob-label {
-    font-size: 10px;
-    font-weight: 700;
-    color: var(--muted);
-    letter-spacing: 0.05em;
-    text-align: center;
-  }
+  .mini-knob-group { display: flex; align-items: center; gap: 10px; }
+  .mini-ctrl { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .mini-ctrl label { font-size: 9.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.05em; }
+  .mini-ctrl input[type="range"] { width: 68px; accent-color: var(--cyan); cursor: pointer; margin: 0; }
+  .mini-ctrl span { font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 
-  .knob-dial {
-    width: 54px;
-    height: 54px;
-    cursor: ns-resize;
-    position: relative;
-  }
-
-  .knob-val {
-    font-size: 11px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    color: var(--text);
-    text-align: center;
-    white-space: nowrap;
-  }
-
-  /* Compact inline sliders in header */
-  .mini-knob-group {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .mini-ctrl {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .mini-ctrl label {
-    font-size: 9.5px;
-    font-weight: 700;
-    color: var(--muted);
-    letter-spacing: 0.05em;
-  }
-
-  .mini-ctrl input[type="range"] {
-    width: 72px;
-    accent-color: var(--cyan);
-    cursor: pointer;
-    margin: 0;
-  }
-
-  .mini-ctrl span {
-    font-size: 10.5px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  }
-
-  /* Playable Keyboard */
+  /* Keyzone Strip + Playable Keyboard */
   .kbd-panel {
     background: var(--panel);
     border: 1px solid var(--border);
@@ -428,9 +363,18 @@
     color: var(--muted);
   }
 
+  #keyzoneCanvas {
+    width: 100%;
+    height: 26px;
+    display: block;
+    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
   .keyboard {
     position: relative;
-    height: 76px;
+    height: 74px;
     width: 100%;
     display: flex;
     border-radius: 6px;
@@ -459,8 +403,8 @@
     content: "";
     position: absolute;
     bottom: 18px;
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--amber);
   }
@@ -487,19 +431,19 @@
     <div class="brand">
       <div class="brand-title">
         CHROMA SAMPLER
-        <span class="badge-standalone">STANDALONE</span>
+        <span class="badge-standalone">MULTI-ZONE</span>
       </div>
-      <div id="fileStatus" class="file-status">Demo sample pronto — trascina un file WAV/MP3/AIFF/FLAC</div>
+      <div id="fileStatus" class="file-status">Zona 1 pronta — trascina un file WAV/MP3/AIFF/FLAC</div>
     </div>
 
     <div class="header-controls">
       <input id="fileInput" type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a" style="display:none" />
       <button id="loadBtn" class="btn primary">Load Sample</button>
-      <button id="demoBtn" class="btn" title="Carica campione demo sintetico">Demo Tone</button>
+      <button id="demoBtn" class="btn" title="Carica campione demo nella zona selezionata">Demo Tone</button>
 
       <div class="inline-ctrl">
         ROOT
-        <select id="rootNoteSelect" title="Nota MIDI di riferimento (pitch originale)"></select>
+        <select id="rootNoteSelect" title="Nota MIDI di riferimento (pitch originale) per la zona selezionata"></select>
       </div>
 
       <div class="mini-knob-group">
@@ -509,7 +453,7 @@
           <span id="tuneVal">0.00 st</span>
         </div>
         <div class="mini-ctrl">
-          <label for="gainSlider">GAIN</label>
+          <label for="gainSlider">MASTER</label>
           <input id="gainSlider" type="range" min="-36" max="12" step="0.1" value="0" />
           <span id="gainVal">0.0 dB</span>
         </div>
@@ -524,10 +468,35 @@
     </div>
   </div>
 
+  <!-- MULTI-ZONE BAR -->
+  <div class="zone-bar">
+    <div class="zone-chips">
+      <div id="zoneChipsContainer" class="zone-chips"></div>
+      <button id="addZoneBtn" class="btn sm primary" title="Aggiungi una nuova zona con il suo intervallo di note">+ Nuova Zona</button>
+      <button id="delZoneBtn" class="btn sm" title="Elimina la zona selezionata">Elimina</button>
+    </div>
+    <div class="zone-range-ctrls">
+      <div class="inline-ctrl">
+        DA (LOW)
+        <select id="lowNoteSelect" title="Nota MIDI minima della zona"></select>
+      </div>
+      <div class="inline-ctrl">
+        A (HIGH)
+        <select id="highNoteSelect" title="Nota MIDI massima della zona"></select>
+      </div>
+      <div class="inline-ctrl">
+        VOL ZONA
+        <input id="zoneGainSlider" type="range" min="-24" max="12" step="0.1" value="0" style="width:74px;accent-color:var(--amber)" />
+        <span id="zoneGainVal" style="min-width:46px;font-family:monospace;color:var(--text)">0.0 dB</span>
+      </div>
+    </div>
+  </div>
+
   <!-- WAVEFORM -->
   <div id="wavePanel" class="wave-panel">
     <div class="wave-toolbar">
       <div class="pill-group">
+        <span id="zoneActiveBadge" class="status-pill pill-cyan">Z1</span>
         <span id="zoomBadge" class="status-pill pill-cyan">ZOOM 1.0x</span>
         <span id="loopBadge" class="status-pill pill-amber" style="display:none">LOOP</span>
         <span id="revBadge" class="status-pill pill-rose" style="display:none">REVERSE</span>
@@ -541,14 +510,13 @@
     <canvas id="waveCanvas"></canvas>
     <canvas id="minimapCanvas" title="Trascina per scorrere la forma d'onda zoomata"></canvas>
     <div class="wave-footer">
-      <span id="regionReadout">IN: 0.0 ms | OUT: 0.0 ms | LEN: 0.0 ms (Wheel: Zoom | Drag: Pan | Shift+Drag Handle: Fine)</span>
+      <span id="regionReadout">IN: 0.0 ms | OUT: 0.0 ms | LEN: 0.0 ms (Wheel: Zoom | Drag: Pan | Shift+Drag: Fine)</span>
       <span id="metaReadout">—</span>
     </div>
   </div>
 
   <!-- 4-CARD CONTROL DECK -->
   <div class="deck">
-    <!-- Card 1: Region & Loop -->
     <div class="card">
       <div class="card-hdr">
         <div class="card-title"><span class="accent-bar" style="background:var(--amber)"></span>REGION &amp; LOOP</div>
@@ -561,7 +529,6 @@
       <div class="knob-row cols-3" id="regionKnobs"></div>
     </div>
 
-    <!-- Card 2: ADSR -->
     <div class="card">
       <div class="card-hdr">
         <div class="card-title"><span class="accent-bar" style="background:var(--emerald)"></span>ENVELOPE (ADSR)</div>
@@ -570,7 +537,6 @@
       <div class="knob-row cols-4" id="adsrKnobs"></div>
     </div>
 
-    <!-- Card 3: Filter -->
     <div class="card">
       <div class="card-hdr">
         <div class="card-title"><span class="accent-bar" style="background:var(--rose)"></span>FILTER</div>
@@ -584,7 +550,6 @@
       <div class="knob-row cols-2" id="filterKnobs"></div>
     </div>
 
-    <!-- Card 4: Velocity -->
     <div class="card">
       <div class="card-hdr">
         <div class="card-title"><span class="accent-bar" style="background:var(--violet)"></span>VELOCITY</div>
@@ -594,19 +559,20 @@
     </div>
   </div>
 
-  <!-- KEYBOARD -->
+  <!-- KEYZONE STRIP + KEYBOARD -->
   <div class="kbd-panel">
     <div class="kbd-bar">
-      <span>Tastiera suonabile (clicca in alto/basso sul tasto per variare la velocity) &nbsp;|&nbsp; Tasti PC: <b>A W S E D F T G Y H U J K O L P</b> &nbsp;|&nbsp; Ottava: <b>Z / X</b></span>
+      <span>Trascina i bordi delle zone sulla barra colorata per cambiare l'intervallo &nbsp;|&nbsp; Tasti PC: <b>A W S E D F T G Y H U J K O L P</b> (Z/X ottava)</span>
       <div class="inline-ctrl">
         <span>OTTAVA <b id="octLabel">C3</b></span>
         <button id="octDownBtn" class="btn sm">-8va</button>
         <button id="octUpBtn" class="btn sm">+8va</button>
         <span>&nbsp;PC VEL</span>
-        <input id="pcVelSlider" type="range" min="1" max="127" value="100" style="width:70px;accent-color:var(--violet)" />
+        <input id="pcVelSlider" type="range" min="1" max="127" value="100" style="width:68px;accent-color:var(--violet)" />
         <span id="pcVelVal" style="min-width:24px;text-align:right;font-family:monospace">100</span>
       </div>
     </div>
+    <canvas id="keyzoneCanvas" title="Clicca una zona per selezionarla; trascina i bordi sinistro/destro per modificare LOW e HIGH"></canvas>
     <div id="keyboard" class="keyboard"></div>
   </div>
 </div>
@@ -614,65 +580,84 @@
 <script>
 (() => {
   // =========================================================================
-  // Parameters & State
+  // Global Synth Params & Multi-Zone Model
   // =========================================================================
-  const params = {
-    sampleIn: 0.0,
-    sampleOut: 1.0,
-    loopEnabled: false,
-    loopCrossfade: 0.05,
-    reverse: false,
+  const ZONE_COLORS = ['#38bdf8', '#f59e0b', '#34d399', '#fb7185', '#a78bfa', '#fb923c'];
+  const MAX_ZONES = 16;
+  const MAX_VOICES = 16;
+  const MIN_VIEW_SPAN = 1 / 64;
+  const MIN_REGION_SPAN = 0.002;
+
+  const globalParams = {
     attack: 0.005,
     decay: 0.200,
     sustain: 0.85,
     release: 0.150,
-    filterMode: 'lowpass', // 'off' | 'lowpass' | 'highpass'
+    filterMode: 'lowpass',
     filterCutoff: 20000,
     filterResonance: 0.71,
     velSensitivity: 0.75,
     velCurve: 0.0,
-    rootNote: 60,
-    tune: 0.0,
     outputGainDb: 0.0,
   };
+
+  let nextZoneId = 1;
+  const zones = [];
+  let selectedZoneIdx = 0;
+
+  function createZoneObj(lowNote = 0, highNote = 127, rootNote = 60, name = null) {
+    const id = nextZoneId++;
+    return {
+      id,
+      name: name || `Zona ${id}`,
+      sampleBuffer: null,
+      reversedBuffer: null,
+      loopBakedBuffer: null,
+      loopBakedKey: '',
+      lowNote,
+      highNote,
+      rootNote,
+      sampleIn: 0.0,
+      sampleOut: 1.0,
+      loopEnabled: false,
+      loopCrossfade: 0.05,
+      reverse: false,
+      tune: 0.0,
+      gainDb: 0.0,
+    };
+  }
+
+  function currentZone() {
+    return zones[selectedZoneIdx] || zones[0];
+  }
+
+  function getZoneColor(idx) {
+    return ZONE_COLORS[idx % ZONE_COLORS.length];
+  }
 
   let audioCtx = null;
   let masterGain = null;
   let analyserL = null;
   let analyserR = null;
-  let sampleBuffer = null;       // original decoded AudioBuffer
-  let reversedBuffer = null;     // reversed copy
-  let loopBakedBuffer = null;    // pre-baked crossfaded loop AudioBuffer
-  let loopBakedMeta = null;
-  let sampleName = 'Demo Warm Pluck';
-
-  // Active voices (polyphonic up to 16)
-  const MAX_VOICES = 16;
   const activeVoices = [];
   let lastHitVelocity = 0.8;
   let lastHitAlpha = 0.0;
-  let keyboardOctaveBase = 48; // C2..E4 visible, PC keys start at C3 (60)
+  let keyboardOctaveBase = 36; // 4 octaves visible: C1..C5 (36..84)
   let pcKeyBaseMidi = 60;
-
-  // Waveform view window [viewStart, viewEnd] in [0, 1]
   let viewStart = 0.0;
   let viewEnd = 1.0;
-  const MIN_VIEW_SPAN = 1 / 64;
-  const MIN_REGION_SPAN = 0.002;
 
   function ensureAudio() {
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Ctx();
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = dbToGain(params.outputGainDb);
-
+      masterGain.gain.value = dbToGain(globalParams.outputGainDb);
       const splitter = audioCtx.createChannelSplitter(2);
       analyserL = audioCtx.createAnalyser();
       analyserR = audioCtx.createAnalyser();
       analyserL.fftSize = 256;
       analyserR.fftSize = 256;
-
       masterGain.connect(audioCtx.destination);
       masterGain.connect(splitter);
       splitter.connect(analyserL, 0);
@@ -682,228 +667,241 @@
     return audioCtx;
   }
 
-  function dbToGain(db) {
-    return db <= -99 ? 0 : Math.pow(10, db / 20);
-  }
-
-  function clamp(v, lo, hi) {
-    return Math.max(lo, Math.min(hi, v));
-  }
-
-  function computeVelocityGain(normVel, sens, curve) {
-    const v = clamp(normVel, 0, 1);
-    const s = clamp(sens, 0, 1);
-    const c = clamp(curve, -1, 1);
-    const exp = Math.pow(2, c * 2);
-    const curved = v <= 0 ? 0 : Math.pow(v, exp);
-    return (1 - s) + s * curved;
-  }
-
+  const dbToGain = (db) => db <= -99 ? 0 : Math.pow(10, db / 20);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const computeVelocityGain = (nv, s, c) => {
+    const v = clamp(nv, 0, 1);
+    return (1 - s) + s * (v <= 0 ? 0 : Math.pow(v, Math.pow(2, c * 2)));
+  };
   const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  function midiToName(n) {
-    return NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 2);
-  }
-
-  function formatTime(sec) {
-    return sec < 1 ? `${(sec * 1000).toFixed(1)} ms` : `${sec.toFixed(3)} s`;
-  }
+  const midiToName = (n) => NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 2);
+  const formatTime = (sec) => sec < 1 ? `${(sec * 1000).toFixed(1)} ms` : `${sec.toFixed(3)} s`;
 
   // =========================================================================
-  // Sample Loading, Reversing & Crossfade Loop Baking
+  // Demo Sample Generator (contrasting timbres per zone index!)
   // =========================================================================
-  function createDemoSample() {
+  function synthesizeDemoForZone(zone, variantIdx) {
     const ctx = ensureAudio();
     const sr = ctx.sampleRate;
     const dur = 2.0;
     const len = Math.floor(sr * dur);
     const buf = ctx.createBuffer(2, len, sr);
-    const f0 = 261.6256; // C4 / middle-ish reference
+    const mode = variantIdx % 3;
+    const f0 = 261.6256 * Math.pow(2, (zone.rootNote - 60) / 12);
 
     for (let ch = 0; ch < 2; ch++) {
       const data = buf.getChannelData(ch);
-      const detune = ch === 0 ? 0.9985 : 1.0015;
+      const det = ch === 0 ? 0.9985 : 1.0015;
       for (let i = 0; i < len; i++) {
         const t = i / sr;
-        const env = Math.min(1, t / 0.008) * Math.exp(-t * 1.65);
-        const harm1 = Math.sin(2 * Math.PI * f0 * detune * t);
-        const harm2 = 0.42 * Math.sin(2 * Math.PI * f0 * 2 * detune * t) * Math.exp(-t * 1.4);
-        const harm3 = 0.22 * Math.sin(2 * Math.PI * f0 * 3 * detune * t) * Math.exp(-t * 3.0);
-        const harm4 = 0.10 * Math.sin(2 * Math.PI * f0 * 5 * detune * t) * Math.exp(-t * 6.0);
-        data[i] = 0.55 * env * (harm1 + harm2 + harm3 + harm4);
+        if (mode === 0) {
+          // Warm electric keys
+          const env = Math.min(1, t / 0.008) * Math.exp(-t * 1.65);
+          data[i] = 0.55 * env * (
+            Math.sin(2 * Math.PI * f0 * det * t)
+            + 0.42 * Math.sin(2 * Math.PI * f0 * 2 * det * t) * Math.exp(-t * 1.4)
+            + 0.20 * Math.sin(2 * Math.PI * f0 * 3 * det * t) * Math.exp(-t * 3.0)
+          );
+        } else if (mode === 1) {
+          // Bright metallic bell / pluck
+          const env = Math.min(1, t / 0.003) * Math.exp(-t * 2.4);
+          data[i] = 0.52 * env * (
+            Math.sin(2 * Math.PI * f0 * det * t)
+            + 0.55 * Math.sin(2 * Math.PI * f0 * 2.756 * det * t) * Math.exp(-t * 2.8)
+            + 0.25 * Math.sin(2 * Math.PI * f0 * 5.404 * det * t) * Math.exp(-t * 5.0)
+          );
+        } else {
+          // Warm analog bass / saw-ish pad
+          const env = Math.min(1, t / 0.025) * Math.exp(-t * 0.9);
+          let s = 0;
+          for (let h = 1; h <= 6; h++) s += (1 / h) * Math.sin(2 * Math.PI * f0 * h * det * t);
+          data[i] = 0.42 * env * s;
+        }
       }
     }
-    setSampleBuffer(buf, 'Demo Warm Keys (C3)');
+    const labels = ['Demo Keys', 'Demo Bell', 'Demo Synth'];
+    assignBufferToZone(zone, buf, `${labels[mode]} (${midiToName(zone.rootNote)})`, true);
   }
 
-  function setSampleBuffer(buffer, name) {
-    sampleBuffer = buffer;
-    sampleName = name;
-
-    // Precompute reversed AudioBuffer
+  function assignBufferToZone(zone, buffer, name, resetRegion = true) {
     const ctx = ensureAudio();
+    zone.sampleBuffer = buffer;
+    zone.name = name.replace(/\.[^.]+$/, '');
     const rev = ctx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
     for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
       const src = buffer.getChannelData(ch);
       const dst = rev.getChannelData(ch);
       for (let i = 0, n = src.length; i < n; i++) dst[i] = src[n - 1 - i];
     }
-    reversedBuffer = rev;
-
-    params.sampleIn = 0.0;
-    params.sampleOut = 1.0;
-    viewStart = 0.0;
-    viewEnd = 1.0;
-    invalidateLoopBake();
-    syncKnob('sampleIn');
-    syncKnob('sampleOut');
-
-    document.getElementById('fileStatus').textContent = name;
-    document.getElementById('metaReadout').textContent =
-      `${(buffer.sampleRate / 1000).toFixed(1)} kHz | ${buffer.numberOfChannels > 1 ? 'Stereo' : 'Mono'} | Total ${formatTime(buffer.duration)}`;
-    drawWaveform();
-  }
-
-  function invalidateLoopBake() {
-    loopBakedBuffer = null;
-    loopBakedMeta = null;
-  }
-
-  // Bakes a seamless equal-power crossfaded loop buffer matching the C++ DSP engine
-  function getBakedLoopBuffer() {
-    if (!sampleBuffer) return null;
-    const key = `${params.sampleIn.toFixed(4)}|${params.sampleOut.toFixed(4)}|${params.loopCrossfade.toFixed(3)}|${params.reverse}`;
-    if (loopBakedBuffer && loopBakedMeta && loopBakedMeta.key === key) {
-      return loopBakedBuffer;
+    zone.reversedBuffer = rev;
+    zone.loopBakedBuffer = null;
+    zone.loopBakedKey = '';
+    if (resetRegion) {
+      zone.sampleIn = 0.0;
+      zone.sampleOut = 1.0;
     }
+    if (zone === currentZone()) {
+      viewStart = 0.0;
+      viewEnd = 1.0;
+      refreshZoneUi();
+    } else {
+      renderZoneChips();
+      drawKeyzoneStrip();
+    }
+  }
+
+  function getBakedLoopBuffer(zone) {
+    if (!zone.sampleBuffer) return null;
+    const key = `${zone.sampleIn.toFixed(4)}|${zone.sampleOut.toFixed(4)}|${zone.loopCrossfade.toFixed(3)}|${zone.reverse}`;
+    if (zone.loopBakedBuffer && zone.loopBakedKey === key) return zone.loopBakedBuffer;
 
     const ctx = ensureAudio();
-    const srcBuf = params.reverse ? reversedBuffer : sampleBuffer;
+    const srcBuf = zone.reverse ? zone.reversedBuffer : zone.sampleBuffer;
     const total = srcBuf.length;
-    const sIn = params.reverse ? (1 - params.sampleOut) : params.sampleIn;
-    const sOut = params.reverse ? (1 - params.sampleIn) : params.sampleOut;
-
+    const sIn = zone.reverse ? (1 - zone.sampleOut) : zone.sampleIn;
+    const sOut = zone.reverse ? (1 - zone.sampleIn) : zone.sampleOut;
     const startIdx = clamp(Math.round(sIn * (total - 1)), 0, total - 1);
     const endIdx = clamp(Math.round(sOut * total), startIdx + 2, total);
     const regionLen = endIdx - startIdx;
-    const fadeLen = Math.min(Math.floor(regionLen * clamp(params.loopCrossfade, 0, 0.45)), Math.floor(regionLen * 0.45));
+    const fadeLen = Math.min(Math.floor(regionLen * clamp(zone.loopCrossfade, 0, 0.45)), Math.floor(regionLen * 0.45));
     const loopLen = Math.max(2, regionLen - fadeLen);
 
     const outBuf = ctx.createBuffer(srcBuf.numberOfChannels, loopLen, srcBuf.sampleRate);
     for (let ch = 0; ch < srcBuf.numberOfChannels; ch++) {
       const src = srcBuf.getChannelData(ch);
       const dst = outBuf.getChannelData(ch);
-
-      // Copy main body [startIdx + fadeLen .. endIdx - fadeLen) followed by equal-power crossfade seam
       const bodyLen = loopLen - fadeLen;
-      for (let i = 0; i < bodyLen; i++) {
-        dst[i] = src[startIdx + fadeLen + i];
-      }
+      for (let i = 0; i < bodyLen; i++) dst[i] = src[startIdx + fadeLen + i];
       for (let i = 0; i < fadeLen; i++) {
         const t = fadeLen > 1 ? i / (fadeLen - 1) : 1;
-        const wOut = Math.cos(t * Math.PI * 0.5);
-        const wIn = Math.sin(t * Math.PI * 0.5);
-        const tailSample = src[endIdx - fadeLen + i];
-        const headSample = src[startIdx + i];
-        dst[bodyLen + i] = tailSample * wOut + headSample * wIn;
+        dst[bodyLen + i] = src[endIdx - fadeLen + i] * Math.cos(t * Math.PI * 0.5)
+                         + src[startIdx + i] * Math.sin(t * Math.PI * 0.5);
       }
     }
-
-    loopBakedBuffer = outBuf;
-    loopBakedMeta = { key, regionStartSec: startIdx / srcBuf.sampleRate, loopLenSec: loopLen / srcBuf.sampleRate };
+    zone.loopBakedBuffer = outBuf;
+    zone.loopBakedKey = key;
     return outBuf;
   }
 
-  async function loadAudioFile(file) {
+  async function loadAudioFileIntoSelectedZone(file) {
     try {
       const ctx = ensureAudio();
-      const arr = await file.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(arr);
-      setSampleBuffer(decoded, file.name);
-    } catch (err) {
+      const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+      assignBufferToZone(currentZone(), decoded, file.name, true);
+    } catch (_) {
       document.getElementById('fileStatus').textContent = `Errore decodifica: ${file.name}`;
     }
   }
 
   // =========================================================================
-  // Polyphonic Voice Engine
+  // Multi-Zone Management
   // =========================================================================
-  function noteOn(midiNote, velocity = 0.85) {
-    const ctx = ensureAudio();
-    if (!sampleBuffer) createDemoSample();
-    if (!sampleBuffer) return;
-
-    // Voice stealing if >= MAX_VOICES
-    if (activeVoices.length >= MAX_VOICES) {
-      const oldest = activeVoices.shift();
-      killVoice(oldest, true);
+  function addNewZone() {
+    if (zones.length >= MAX_ZONES) return;
+    let lo = 60, hi = 127;
+    if (zones.length > 0) {
+      const prev = zones[zones.length - 1];
+      if (prev.highNote < 127) {
+        lo = prev.highNote + 1;
+        hi = 127;
+      } else if (prev.lowNote < 60 && prev.highNote > 60) {
+        prev.highNote = 59;
+        prev.rootNote = clamp(prev.rootNote, prev.lowNote, prev.highNote);
+        lo = 60;
+        hi = 127;
+      } else if (prev.highNote - prev.lowNote >= 2) {
+        const mid = Math.floor((prev.lowNote + prev.highNote) / 2);
+        prev.highNote = mid;
+        prev.rootNote = clamp(prev.rootNote, prev.lowNote, prev.highNote);
+        lo = mid + 1;
+        hi = 127;
+      }
     }
+    const root = (60 >= lo && 60 <= hi) ? 60 : Math.floor((lo + hi) / 2);
+    const z = createZoneObj(lo, hi, root);
+    zones.push(z);
+    selectedZoneIdx = zones.length - 1;
+    viewStart = 0.0;
+    viewEnd = 1.0;
+    // Give the new zone a contrasting demo timbre right away (user can replace via Load Sample / drag & drop!)
+    try { synthesizeDemoForZone(z, selectedZoneIdx); } catch (_) { refreshZoneUi(); }
+  }
+
+  function removeSelectedZone() {
+    if (zones.length <= 1) return;
+    zones.splice(selectedZoneIdx, 1);
+    selectedZoneIdx = clamp(selectedZoneIdx, 0, zones.length - 1);
+    viewStart = 0.0;
+    viewEnd = 1.0;
+    refreshZoneUi();
+  }
+
+  function selectZone(idx) {
+    selectedZoneIdx = clamp(idx, 0, zones.length - 1);
+    viewStart = 0.0;
+    viewEnd = 1.0;
+    refreshZoneUi();
+  }
+
+  // =========================================================================
+  // Polyphonic Multi-Zone Voice Engine
+  // =========================================================================
+  function triggerZoneVoice(zone, midiNote, vel) {
+    const ctx = ensureAudio();
+    if (!zone.sampleBuffer) return;
+    if (activeVoices.length >= MAX_VOICES) killVoice(activeVoices.shift(), true);
 
     const now = ctx.currentTime;
-    const vel = clamp(velocity, 0.01, 1.0);
-    const velGain = computeVelocityGain(vel, params.velSensitivity, params.velCurve);
+    const velGain = computeVelocityGain(vel, globalParams.velSensitivity, globalParams.velCurve);
+    const zoneGain = dbToGain(zone.gainDb);
 
-    lastHitVelocity = vel;
-    lastHitAlpha = 1.0;
-    drawVelCurve();
-
-    const rate = Math.pow(2, (midiNote - params.rootNote + params.tune) / 12);
+    const rate = Math.pow(2, (midiNote - zone.rootNote + zone.tune) / 12);
     const srcNode = ctx.createBufferSource();
     srcNode.playbackRate.setValueAtTime(rate, now);
 
-    let playStartNorm = params.reverse ? params.sampleOut : params.sampleIn;
     let playDurSec = 0;
-
-    if (params.loopEnabled) {
-      const baked = getBakedLoopBuffer();
+    if (zone.loopEnabled) {
+      const baked = getBakedLoopBuffer(zone);
       srcNode.buffer = baked;
       srcNode.loop = true;
       srcNode.loopStart = 0;
       srcNode.loopEnd = baked.duration;
       playDurSec = baked.duration;
     } else {
-      const buf = params.reverse ? reversedBuffer : sampleBuffer;
+      const buf = zone.reverse ? zone.reversedBuffer : zone.sampleBuffer;
       srcNode.buffer = buf;
-      const sIn = params.reverse ? (1 - params.sampleOut) : params.sampleIn;
-      const sOut = params.reverse ? (1 - params.sampleIn) : params.sampleOut;
-      const offsetSec = clamp(sIn * buf.duration, 0, Math.max(0, buf.duration - 0.001));
-      const durSec = Math.max(0.002, (sOut - sIn) * buf.duration);
-      playDurSec = durSec;
-      srcNode._startOffsetSec = offsetSec;
-      srcNode._playDurSec = durSec;
+      const sIn = zone.reverse ? (1 - zone.sampleOut) : zone.sampleIn;
+      const sOut = zone.reverse ? (1 - zone.sampleIn) : zone.sampleOut;
+      srcNode._startOffsetSec = clamp(sIn * buf.duration, 0, Math.max(0, buf.duration - 0.001));
+      srcNode._playDurSec = Math.max(0.002, (sOut - sIn) * buf.duration);
+      playDurSec = srcNode._playDurSec;
     }
 
-    // Per-voice filter
     const filterNode = ctx.createBiquadFilter();
-    const useFilter = params.filterMode !== 'off';
+    const useFilter = globalParams.filterMode !== 'off';
     if (useFilter) {
-      filterNode.type = params.filterMode;
-      filterNode.frequency.setValueAtTime(clamp(params.filterCutoff, 20, 20000), now);
-      filterNode.Q.setValueAtTime(clamp(params.filterResonance, 0.5, 10), now);
+      filterNode.type = globalParams.filterMode;
+      filterNode.frequency.setValueAtTime(clamp(globalParams.filterCutoff, 20, 20000), now);
+      filterNode.Q.setValueAtTime(clamp(globalParams.filterResonance, 0.5, 10), now);
     }
 
-    // ADSR GainNode
     const envGain = ctx.createGain();
-    const peakGain = Math.max(0.0001, velGain);
-    const sustainGain = Math.max(0.0001, peakGain * params.sustain);
-    const atk = Math.max(0.002, params.attack);
-    const dec = Math.max(0.002, params.decay);
+    const peakGain = Math.max(0.0001, velGain * zoneGain);
+    const sustainGain = Math.max(0.0001, peakGain * globalParams.sustain);
+    const atk = Math.max(0.002, globalParams.attack);
+    const dec = Math.max(0.002, globalParams.decay);
 
     envGain.gain.setValueAtTime(0.0001, now);
     envGain.gain.linearRampToValueAtTime(peakGain, now + atk);
     envGain.gain.linearRampToValueAtTime(sustainGain, now + atk + dec);
 
-    if (useFilter) {
-      srcNode.connect(filterNode);
-      filterNode.connect(envGain);
-    } else {
-      srcNode.connect(envGain);
-    }
+    if (useFilter) { srcNode.connect(filterNode); filterNode.connect(envGain); }
+    else { srcNode.connect(envGain); }
     envGain.connect(masterGain);
 
-    if (params.loopEnabled) {
+    if (zone.loopEnabled) {
       srcNode.start(now, 0);
     } else {
-      // Micro-fade at region end to avoid clicks
       const realDur = srcNode._playDurSec / rate;
       if (realDur > 0.004) {
         envGain.gain.setValueAtTime(sustainGain, now + Math.max(atk + dec, realDur - 0.002));
@@ -913,16 +911,17 @@
     }
 
     const voice = {
+      zoneId: zone.id,
       midiNote,
       srcNode,
       filterNode: useFilter ? filterNode : null,
       envGain,
       startTime: now,
       rate,
-      reverse: params.reverse,
-      looped: params.loopEnabled,
-      inNorm: params.sampleIn,
-      outNorm: params.sampleOut,
+      reverse: zone.reverse,
+      looped: zone.loopEnabled,
+      inNorm: zone.sampleIn,
+      outNorm: zone.sampleOut,
       regionDurSec: playDurSec,
       released: false,
       stopped: false,
@@ -935,6 +934,25 @@
     };
 
     activeVoices.push(voice);
+  }
+
+  function noteOn(midiNote, velocity = 0.85) {
+    ensureAudio();
+    const vel = clamp(velocity, 0.01, 1.0);
+    let triggeredAny = false;
+    for (const z of zones) {
+      const lo = Math.min(z.lowNote, z.highNote);
+      const hi = Math.max(z.lowNote, z.highNote);
+      if (z.sampleBuffer && midiNote >= lo && midiNote <= hi) {
+        triggerZoneVoice(z, midiNote, vel);
+        triggeredAny = true;
+      }
+    }
+    if (triggeredAny) {
+      lastHitVelocity = vel;
+      lastHitAlpha = 1.0;
+      drawVelCurve();
+    }
     highlightKey(midiNote, true);
   }
 
@@ -942,15 +960,13 @@
     highlightKey(midiNote, false);
     if (!audioCtx) return;
     const now = audioCtx.currentTime;
-    const rel = Math.max(0.005, params.release);
-
+    const rel = Math.max(0.005, globalParams.release);
     for (const v of activeVoices) {
       if (v.midiNote === midiNote && !v.released && !v.stopped) {
         v.released = true;
         try {
           v.envGain.gain.cancelScheduledValues(now);
-          const cur = Math.max(0.0001, v.envGain.gain.value);
-          v.envGain.gain.setValueAtTime(cur, now);
+          v.envGain.gain.setValueAtTime(Math.max(0.0001, v.envGain.gain.value), now);
           v.envGain.gain.exponentialRampToValueAtTime(0.0001, now + rel);
           v.srcNode.stop(now + rel + 0.015);
         } catch (_) {}
@@ -973,18 +989,18 @@
   function updateLiveVoices() {
     if (!audioCtx) return;
     const now = audioCtx.currentTime;
-    if (masterGain) {
-      masterGain.gain.setTargetAtTime(dbToGain(params.outputGainDb), now, 0.012);
-    }
+    if (masterGain) masterGain.gain.setTargetAtTime(dbToGain(globalParams.outputGainDb), now, 0.012);
     for (const v of activeVoices) {
       if (v.stopped) continue;
-      const newRate = Math.pow(2, (v.midiNote - params.rootNote + params.tune) / 12);
-      v.rate = newRate;
-      v.srcNode.playbackRate.setTargetAtTime(newRate, now, 0.01);
-      if (v.filterNode && params.filterMode !== 'off') {
-        v.filterNode.type = params.filterMode;
-        v.filterNode.frequency.setTargetAtTime(clamp(params.filterCutoff, 20, 20000), now, 0.012);
-        v.filterNode.Q.setTargetAtTime(clamp(params.filterResonance, 0.5, 10), now, 0.012);
+      const z = zones.find((item) => item.id === v.zoneId);
+      if (z) {
+        v.rate = Math.pow(2, (v.midiNote - z.rootNote + z.tune) / 12);
+        v.srcNode.playbackRate.setTargetAtTime(v.rate, now, 0.01);
+      }
+      if (v.filterNode && globalParams.filterMode !== 'off') {
+        v.filterNode.type = globalParams.filterMode;
+        v.filterNode.frequency.setTargetAtTime(clamp(globalParams.filterCutoff, 20, 20000), now, 0.012);
+        v.filterNode.Q.setTargetAtTime(clamp(globalParams.filterResonance, 0.5, 10), now, 0.012);
       }
     }
   }
@@ -997,212 +1013,115 @@
   function createKnob(container, cfg) {
     const box = document.createElement('div');
     box.className = 'knob-box';
-    box.id = `knob-box-${cfg.param}`;
-
     const lbl = document.createElement('div');
     lbl.className = 'knob-label';
     lbl.textContent = cfg.label;
-
     const dial = document.createElement('div');
     dial.className = 'knob-dial';
-    dial.title = `${cfg.label} (doppio click per reset, Shift+Drag per precisione)`;
+    dial.title = `${cfg.label} (doppio click reset, Shift+Drag precisione)`;
 
-    const svgNS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNS, 'svg');
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 60 60');
-    svg.setAttribute('width', '54');
-    svg.setAttribute('height', '54');
+    svg.setAttribute('width', '52');
+    svg.setAttribute('height', '52');
 
-    const bgArc = document.createElementNS(svgNS, 'path');
-    bgArc.setAttribute('fill', 'none');
-    bgArc.setAttribute('stroke', '#333b4a');
-    bgArc.setAttribute('stroke-width', '4.2');
-    bgArc.setAttribute('stroke-linecap', 'round');
-
-    const valArc = document.createElementNS(svgNS, 'path');
-    valArc.setAttribute('fill', 'none');
-    valArc.setAttribute('stroke', cfg.color);
-    valArc.setAttribute('stroke-width', '4.2');
-    valArc.setAttribute('stroke-linecap', 'round');
-
-    const body = document.createElementNS(svgNS, 'circle');
-    body.setAttribute('cx', '30');
-    body.setAttribute('cy', '30');
-    body.setAttribute('r', '18');
-    body.setAttribute('fill', '#20252f');
-    body.setAttribute('stroke', '#2f3644');
-    body.setAttribute('stroke-width', '1.2');
-
-    const ptr = document.createElementNS(svgNS, 'line');
-    ptr.setAttribute('stroke', '#eef2f7');
-    ptr.setAttribute('stroke-width', '2.2');
-    ptr.setAttribute('stroke-linecap', 'round');
-
+    const bgArc = document.createElementNS(ns, 'path');
+    bgArc.setAttribute('fill', 'none'); bgArc.setAttribute('stroke', '#333b4a'); bgArc.setAttribute('stroke-width', '4.2'); bgArc.setAttribute('stroke-linecap', 'round');
+    const valArc = document.createElementNS(ns, 'path');
+    valArc.setAttribute('fill', 'none'); valArc.setAttribute('stroke', cfg.color); valArc.setAttribute('stroke-width', '4.2'); valArc.setAttribute('stroke-linecap', 'round');
+    const body = document.createElementNS(ns, 'circle');
+    body.setAttribute('cx', '30'); body.setAttribute('cy', '30'); body.setAttribute('r', '18'); body.setAttribute('fill', '#20252f'); body.setAttribute('stroke', '#2f3644'); body.setAttribute('stroke-width', '1.2');
+    const ptr = document.createElementNS(ns, 'line');
+    ptr.setAttribute('stroke', '#eef2f7'); ptr.setAttribute('stroke-width', '2.2'); ptr.setAttribute('stroke-linecap', 'round');
     svg.append(bgArc, valArc, body, ptr);
     dial.appendChild(svg);
 
     const valEl = document.createElement('div');
     valEl.className = 'knob-val';
-
     box.append(lbl, dial, valEl);
     container.appendChild(box);
 
-    const startDeg = 135;
-    const sweepDeg = 270;
+    const polar = (r, deg) => [30 + r * Math.cos(deg * Math.PI / 180), 30 + r * Math.sin(deg * Math.PI / 180)];
+    const arcPath = (r, a0, a1) => {
+      const [x0, y0] = polar(r, a0), [x1, y1] = polar(r, a1);
+      return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${(a1 - a0) > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+    };
+    bgArc.setAttribute('d', arcPath(24, 135, 405));
 
-    function polar(cx, cy, r, deg) {
-      const rad = (deg * Math.PI) / 180;
-      return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
-    }
-
-    function arcPath(r, a0, a1) {
-      const [x0, y0] = polar(30, 30, r, a0);
-      const [x1, y1] = polar(30, 30, r, a1);
-      const large = (a1 - a0) > 180 ? 1 : 0;
-      return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
-    }
-
-    bgArc.setAttribute('d', arcPath(24, startDeg, startDeg + sweepDeg));
-
-    function toNorm(val) {
-      const lin = clamp((val - cfg.min) / (cfg.max - cfg.min), 0, 1);
-      return cfg.skew ? Math.pow(lin, cfg.skew) : lin;
-    }
-
-    function fromNorm(norm) {
-      const n = clamp(norm, 0, 1);
-      const lin = cfg.skew ? Math.pow(n, 1 / cfg.skew) : n;
-      return cfg.min + lin * (cfg.max - cfg.min);
-    }
+    const toNorm = (val) => { const l = clamp((val - cfg.min) / (cfg.max - cfg.min), 0, 1); return cfg.skew ? Math.pow(l, cfg.skew) : l; };
+    const fromNorm = (n) => { const l = cfg.skew ? Math.pow(clamp(n, 0, 1), 1 / cfg.skew) : clamp(n, 0, 1); return cfg.min + l * (cfg.max - cfg.min); };
 
     function render() {
-      const v = params[cfg.param];
-      const norm = toNorm(v);
-      const ang = startDeg + norm * sweepDeg;
-      if (norm > 0.002) {
-        valArc.setAttribute('d', arcPath(24, startDeg, ang));
-        valArc.style.opacity = '1';
-      } else {
-        valArc.style.opacity = '0';
-      }
-      const [p1x, p1y] = polar(30, 30, 5, ang);
-      const [p2x, p2y] = polar(30, 30, 15, ang);
-      ptr.setAttribute('x1', p1x.toFixed(2));
-      ptr.setAttribute('y1', p1y.toFixed(2));
-      ptr.setAttribute('x2', p2x.toFixed(2));
-      ptr.setAttribute('y2', p2y.toFixed(2));
+      const v = cfg.get();
+      const norm = toNorm(v), ang = 135 + norm * 270;
+      if (norm > 0.002) { valArc.setAttribute('d', arcPath(24, 135, ang)); valArc.style.opacity = '1'; }
+      else valArc.style.opacity = '0';
+      const [p1x, p1y] = polar(5, ang), [p2x, p2y] = polar(15, ang);
+      ptr.setAttribute('x1', p1x.toFixed(2)); ptr.setAttribute('y1', p1y.toFixed(2));
+      ptr.setAttribute('x2', p2x.toFixed(2)); ptr.setAttribute('y2', p2y.toFixed(2));
       valEl.textContent = cfg.format(v);
     }
 
-    let dragging = false;
-    let startY = 0;
-    let startNorm = 0;
-
-    dial.addEventListener('pointerdown', (e) => {
-      dragging = true;
-      startY = e.clientY;
-      startNorm = toNorm(params[cfg.param]);
-      dial.setPointerCapture(e.pointerId);
-      e.preventDefault();
-    });
-
+    let dragging = false, startY = 0, startNorm = 0;
+    dial.addEventListener('pointerdown', (e) => { dragging = true; startY = e.clientY; startNorm = toNorm(cfg.get()); dial.setPointerCapture(e.pointerId); e.preventDefault(); });
     dial.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      const sens = e.shiftKey ? 0.0012 : 0.0055;
-      const newNorm = clamp(startNorm + (startY - e.clientY) * sens, 0, 1);
-      let val = fromNorm(newNorm);
-      if (cfg.onBeforeSet) val = cfg.onBeforeSet(val);
-      params[cfg.param] = val;
+      let val = fromNorm(clamp(startNorm + (startY - e.clientY) * (e.shiftKey ? 0.0012 : 0.0055), 0, 1));
+      cfg.set(val);
       render();
-      if (cfg.onChange) cfg.onChange(val);
+      if (cfg.onChange) cfg.onChange();
     });
-
     dial.addEventListener('pointerup', () => { dragging = false; });
-    dial.addEventListener('dblclick', () => {
-      let val = cfg.def;
-      if (cfg.onBeforeSet) val = cfg.onBeforeSet(val);
-      params[cfg.param] = val;
-      render();
-      if (cfg.onChange) cfg.onChange(val);
-    });
+    dial.addEventListener('dblclick', () => { cfg.set(cfg.def); render(); if (cfg.onChange) cfg.onChange(); });
 
-    knobRegistry[cfg.param] = { render, box };
-    render();
+    knobRegistry[cfg.id] = { render, box };
   }
 
-  function syncKnob(param) {
-    if (knobRegistry[param]) knobRegistry[param].render();
-  }
-
-  // Build all rotary knobs
+  const syncKnob = (id) => knobRegistry[id] && knobRegistry[id].render();
   const pctFmt = (v) => `${(v * 100).toFixed(1)}%`;
   const timeFmt = (v) => v < 1 ? `${(v * 1000).toFixed(0)} ms` : `${v.toFixed(2)} s`;
   const freqFmt = (v) => v >= 1000 ? `${(v / 1000).toFixed(2)} kHz` : `${Math.round(v)} Hz`;
 
   createKnob(document.getElementById('regionKnobs'), {
-    param: 'sampleIn', label: 'IN', min: 0, max: 1, def: 0, color: '#f59e0b', format: pctFmt,
-    onBeforeSet: (v) => Math.min(v, params.sampleOut - MIN_REGION_SPAN),
-    onChange: () => { invalidateLoopBake(); drawWaveform(); },
+    id: 'sampleIn', label: 'IN', min: 0, max: 1, def: 0, color: '#f59e0b', format: pctFmt,
+    get: () => currentZone().sampleIn,
+    set: (v) => { const z = currentZone(); z.sampleIn = clamp(v, 0, z.sampleOut - MIN_REGION_SPAN); z.loopBakedBuffer = null; },
+    onChange: () => drawWaveform(),
   });
   createKnob(document.getElementById('regionKnobs'), {
-    param: 'sampleOut', label: 'OUT', min: 0, max: 1, def: 1, color: '#f59e0b', format: pctFmt,
-    onBeforeSet: (v) => Math.max(v, params.sampleIn + MIN_REGION_SPAN),
-    onChange: () => { invalidateLoopBake(); drawWaveform(); },
+    id: 'sampleOut', label: 'OUT', min: 0, max: 1, def: 1, color: '#f59e0b', format: pctFmt,
+    get: () => currentZone().sampleOut,
+    set: (v) => { const z = currentZone(); z.sampleOut = clamp(v, z.sampleIn + MIN_REGION_SPAN, 1); z.loopBakedBuffer = null; },
+    onChange: () => drawWaveform(),
   });
   createKnob(document.getElementById('regionKnobs'), {
-    param: 'loopCrossfade', label: 'XFADE', min: 0, max: 0.45, def: 0.05, color: '#f59e0b', format: pctFmt,
-    onChange: () => { invalidateLoopBake(); drawWaveform(); },
+    id: 'loopCrossfade', label: 'XFADE', min: 0, max: 0.45, def: 0.05, color: '#f59e0b', format: pctFmt,
+    get: () => currentZone().loopCrossfade,
+    set: (v) => { const z = currentZone(); z.loopCrossfade = clamp(v, 0, 0.45); z.loopBakedBuffer = null; },
+    onChange: () => drawWaveform(),
   });
 
-  createKnob(document.getElementById('adsrKnobs'), {
-    param: 'attack', label: 'ATTACK', min: 0.001, max: 5, def: 0.005, skew: 0.35, color: '#34d399', format: timeFmt,
-    onChange: drawAdsr,
-  });
-  createKnob(document.getElementById('adsrKnobs'), {
-    param: 'decay', label: 'DECAY', min: 0.001, max: 5, def: 0.2, skew: 0.35, color: '#34d399', format: timeFmt,
-    onChange: drawAdsr,
-  });
-  createKnob(document.getElementById('adsrKnobs'), {
-    param: 'sustain', label: 'SUSTAIN', min: 0, max: 1, def: 0.85, color: '#34d399', format: pctFmt,
-    onChange: drawAdsr,
-  });
-  createKnob(document.getElementById('adsrKnobs'), {
-    param: 'release', label: 'RELEASE', min: 0.005, max: 10, def: 0.15, skew: 0.35, color: '#34d399', format: timeFmt,
-    onChange: drawAdsr,
-  });
+  createKnob(document.getElementById('adsrKnobs'), { id: 'attack', label: 'ATTACK', min: 0.001, max: 5, def: 0.005, skew: 0.35, color: '#34d399', format: timeFmt, get: () => globalParams.attack, set: (v) => { globalParams.attack = v; }, onChange: drawAdsr });
+  createKnob(document.getElementById('adsrKnobs'), { id: 'decay', label: 'DECAY', min: 0.001, max: 5, def: 0.2, skew: 0.35, color: '#34d399', format: timeFmt, get: () => globalParams.decay, set: (v) => { globalParams.decay = v; }, onChange: drawAdsr });
+  createKnob(document.getElementById('adsrKnobs'), { id: 'sustain', label: 'SUSTAIN', min: 0, max: 1, def: 0.85, color: '#34d399', format: pctFmt, get: () => globalParams.sustain, set: (v) => { globalParams.sustain = v; }, onChange: drawAdsr });
+  createKnob(document.getElementById('adsrKnobs'), { id: 'release', label: 'RELEASE', min: 0.005, max: 10, def: 0.15, skew: 0.35, color: '#34d399', format: timeFmt, get: () => globalParams.release, set: (v) => { globalParams.release = v; }, onChange: drawAdsr });
 
-  createKnob(document.getElementById('filterKnobs'), {
-    param: 'filterCutoff', label: 'CUTOFF', min: 20, max: 20000, def: 20000, skew: 0.25, color: '#fb7185', format: freqFmt,
-    onChange: () => { drawFilter(); updateLiveVoices(); },
-  });
-  createKnob(document.getElementById('filterKnobs'), {
-    param: 'filterResonance', label: 'RESO', min: 0.5, max: 10, def: 0.71, skew: 0.4, color: '#fb7185',
-    format: (v) => `Q ${v.toFixed(2)}`,
-    onChange: () => { drawFilter(); updateLiveVoices(); },
-  });
+  createKnob(document.getElementById('filterKnobs'), { id: 'filterCutoff', label: 'CUTOFF', min: 20, max: 20000, def: 20000, skew: 0.25, color: '#fb7185', format: freqFmt, get: () => globalParams.filterCutoff, set: (v) => { globalParams.filterCutoff = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
+  createKnob(document.getElementById('filterKnobs'), { id: 'filterResonance', label: 'RESO', min: 0.5, max: 10, def: 0.71, skew: 0.4, color: '#fb7185', format: (v) => `Q ${v.toFixed(2)}`, get: () => globalParams.filterResonance, set: (v) => { globalParams.filterResonance = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
 
-  createKnob(document.getElementById('velKnobs'), {
-    param: 'velSensitivity', label: 'SENS', min: 0, max: 1, def: 0.75, color: '#a78bfa', format: pctFmt,
-    onChange: drawVelCurve,
-  });
-  createKnob(document.getElementById('velKnobs'), {
-    param: 'velCurve', label: 'CURVE', min: -1, max: 1, def: 0, color: '#a78bfa',
-    format: (v) => Math.abs(v) < 0.03 ? 'Linear' : `${v < 0 ? 'Soft' : 'Hard'} ${Math.round(Math.abs(v) * 100)}%`,
-    onChange: drawVelCurve,
-  });
+  createKnob(document.getElementById('velKnobs'), { id: 'velSensitivity', label: 'SENS', min: 0, max: 1, def: 0.75, color: '#a78bfa', format: pctFmt, get: () => globalParams.velSensitivity, set: (v) => { globalParams.velSensitivity = v; }, onChange: drawVelCurve });
+  createKnob(document.getElementById('velKnobs'), { id: 'velCurve', label: 'CURVE', min: -1, max: 1, def: 0, color: '#a78bfa', format: (v) => Math.abs(v) < 0.03 ? 'Linear' : `${v < 0 ? 'Soft' : 'Hard'} ${Math.round(Math.abs(v) * 100)}%`, get: () => globalParams.velCurve, set: (v) => { globalParams.velCurve = v; }, onChange: drawVelCurve });
 
   // =========================================================================
-  // Canvas Visualizers (Waveform + Minimap, ADSR, Filter, Velocity)
+  // Visualizers
   // =========================================================================
   function fitCanvas(canvas) {
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width * dpr));
     const h = Math.max(1, Math.round(rect.height * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { ctx, w: rect.width, h: rect.height };
@@ -1210,14 +1129,10 @@
 
   const waveCanvas = document.getElementById('waveCanvas');
   const minimapCanvas = document.getElementById('minimapCanvas');
+  const keyzoneCanvas = document.getElementById('keyzoneCanvas');
 
-  function normToX(norm, w) {
-    return ((norm - viewStart) / Math.max(1e-9, viewEnd - viewStart)) * w;
-  }
-
-  function xToNorm(x, w) {
-    return clamp(viewStart + (x / Math.max(1, w)) * (viewEnd - viewStart), 0, 1);
-  }
+  const normToX = (norm, w) => ((norm - viewStart) / Math.max(1e-9, viewEnd - viewStart)) * w;
+  const xToNorm = (x, w) => clamp(viewStart + (x / Math.max(1, w)) * (viewEnd - viewStart), 0, 1);
 
   function setViewWindow(s, e) {
     const span = clamp(e - s, MIN_VIEW_SPAN, 1);
@@ -1228,50 +1143,52 @@
     drawWaveform();
   }
 
-  function getPlayheadNorm() {
-    if (!audioCtx || activeVoices.length === 0 || !sampleBuffer) return -1;
-    const v = activeVoices[activeVoices.length - 1];
-    if (!v || v.stopped) return -1;
-    const elapsed = (audioCtx.currentTime - v.startTime) * v.rate;
-    const span = Math.max(1e-5, v.outNorm - v.inNorm);
-    const totalDur = sampleBuffer.duration;
-    let frac = 0;
-    if (v.looped) {
-      frac = ((elapsed % Math.max(0.001, v.regionDurSec)) / Math.max(0.001, v.regionDurSec));
-    } else {
-      frac = clamp(elapsed / Math.max(0.001, span * totalDur), 0, 1);
+  function getPlayheadNormForSelectedZone() {
+    const z = currentZone();
+    if (!audioCtx || !z || !z.sampleBuffer) return -1;
+    for (let i = activeVoices.length - 1; i >= 0; i--) {
+      const v = activeVoices[i];
+      if (!v.stopped && v.zoneId === z.id) {
+        const elapsed = (audioCtx.currentTime - v.startTime) * v.rate;
+        const span = Math.max(1e-5, v.outNorm - v.inNorm);
+        const frac = v.looped
+          ? ((elapsed % Math.max(0.001, v.regionDurSec)) / Math.max(0.001, v.regionDurSec))
+          : clamp(elapsed / Math.max(0.001, span * z.sampleBuffer.duration), 0, 1);
+        return v.reverse ? (v.outNorm - frac * span) : (v.inNorm + frac * span);
+      }
     }
-    return v.reverse ? (v.outNorm - frac * span) : (v.inNorm + frac * span);
+    return -1;
   }
 
   function drawWaveform() {
     const { ctx, w, h } = fitCanvas(waveCanvas);
     ctx.clearRect(0, 0, w, h);
 
-    // Horizontal guides
     ctx.strokeStyle = 'rgba(43, 49, 62, 0.55)';
     ctx.lineWidth = 1;
-    for (const frac of [0.25, 0.5, 0.75]) {
-      ctx.beginPath();
-      ctx.moveTo(0, h * frac);
-      ctx.lineTo(w, h * frac);
-      ctx.stroke();
+    for (const frac of [0.25, 0.5, 0.75]) { ctx.beginPath(); ctx.moveTo(0, h * frac); ctx.lineTo(w, h * frac); ctx.stroke(); }
+
+    const z = currentZone();
+    if (!z || !z.sampleBuffer) {
+      ctx.fillStyle = '#8b95a7';
+      ctx.font = '700 13px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Trascina un file audio qui o clicca Load Sample / Demo Tone per questa zona', w / 2, h / 2 + 4);
+      return;
     }
 
-    if (!sampleBuffer) return;
-
-    const ch0 = sampleBuffer.getChannelData(0);
-    const ch1 = sampleBuffer.numberOfChannels > 1 ? sampleBuffer.getChannelData(1) : ch0;
-    const total = sampleBuffer.length;
-
-    const inX = normToX(params.sampleIn, w);
-    const outX = normToX(params.sampleOut, w);
+    const buf = z.sampleBuffer;
+    const ch0 = buf.getChannelData(0);
+    const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
+    const total = buf.length;
+    const inX = normToX(z.sampleIn, w);
+    const outX = normToX(z.sampleOut, w);
+    const zoneCol = getZoneColor(selectedZoneIdx);
 
     const sliceStart = viewStart * total;
     const sliceLen = (viewEnd - viewStart) * total;
     const cols = Math.max(1, Math.floor(w));
-    const midY = h * 0.5;
-    const halfH = h * 0.45;
+    const midY = h * 0.5, halfH = h * 0.45;
 
     for (let x = 0; x < cols; x++) {
       const i0 = clamp(Math.floor(sliceStart + (x / cols) * sliceLen), 0, total - 1);
@@ -1283,26 +1200,21 @@
         if (s < mn) mn = s;
         if (s > mx) mx = s;
       }
-      const inside = x >= inX && x <= outX;
-      ctx.strokeStyle = inside ? '#38bdf8' : 'rgba(139, 149, 167, 0.28)';
+      ctx.strokeStyle = (x >= inX && x <= outX) ? zoneCol : 'rgba(139, 149, 167, 0.28)';
       ctx.beginPath();
       ctx.moveTo(x + 0.5, Math.min(midY - mx * halfH, midY - 0.5));
       ctx.lineTo(x + 0.5, Math.max(midY - mn * halfH, midY + 0.5));
       ctx.stroke();
     }
 
-    // Dim excluded regions
     ctx.fillStyle = 'rgba(17, 19, 24, 0.58)';
     if (inX > 0) ctx.fillRect(0, 0, Math.min(w, inX), h);
     if (outX < w) ctx.fillRect(Math.max(0, outX), 0, w - Math.max(0, outX), h);
 
-    // Loop crossfade band
-    if (params.loopEnabled && params.loopCrossfade > 0.002) {
-      const xfNorm = (params.sampleOut - params.sampleIn) * params.loopCrossfade;
-      const f0 = params.reverse ? params.sampleIn : (params.sampleOut - xfNorm);
-      const f1 = params.reverse ? (params.sampleIn + xfNorm) : params.sampleOut;
-      const fx0 = normToX(f0, w);
-      const fx1 = normToX(f1, w);
+    if (z.loopEnabled && z.loopCrossfade > 0.002) {
+      const xfNorm = (z.sampleOut - z.sampleIn) * z.loopCrossfade;
+      const fx0 = normToX(z.reverse ? z.sampleIn : (z.sampleOut - xfNorm), w);
+      const fx1 = normToX(z.reverse ? (z.sampleIn + xfNorm) : z.sampleOut, w);
       if (fx1 > fx0) {
         ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
         ctx.fillRect(fx0, 0, fx1 - fx0, h);
@@ -1315,443 +1227,421 @@
       }
     }
 
-    // Playhead
-    const ph = getPlayheadNorm();
+    const ph = getPlayheadNormForSelectedZone();
     if (ph >= 0 && ph <= 1) {
       const px = normToX(ph, w);
       if (px >= 0 && px <= w) {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)'; ctx.lineWidth = 5;
         ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
-        ctx.strokeStyle = '#eef2f7';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#eef2f7'; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
       }
     }
 
-    // IN / OUT Handles
-    function drawHandle(xPos, text, isLeft) {
+    const drawHandle = (xPos, text, isLeft) => {
       if (xPos < -2 || xPos > w + 2) return;
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(xPos, 0); ctx.lineTo(xPos, h); ctx.stroke();
-
       const tw = 30, th = 16;
       const tx = isLeft ? clamp(xPos, 0, w - tw) : clamp(xPos - tw, 0, w - tw);
-      ctx.fillStyle = '#f59e0b';
-      ctx.beginPath();
-      ctx.roundRect(tx, 3, tw, th, 3);
-      ctx.fill();
-
-      ctx.fillStyle = '#111318';
-      ctx.font = '700 10px -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, tx + tw / 2, 11.5);
-    }
+      ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.roundRect(tx, 3, tw, th, 3); ctx.fill();
+      ctx.fillStyle = '#111318'; ctx.font = '700 10px -apple-system, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, tx + tw / 2, 11.5);
+    };
     drawHandle(inX, 'IN', true);
     drawHandle(outX, 'OUT', false);
 
-    // Minimap scrollbar
-    {
-      const mm = fitCanvas(minimapCanvas);
-      mm.ctx.clearRect(0, 0, mm.w, mm.h);
-      const rx0 = params.sampleIn * mm.w;
-      const rx1 = params.sampleOut * mm.w;
-      mm.ctx.fillStyle = 'rgba(245, 158, 11, 0.32)';
-      mm.ctx.fillRect(rx0, 2, Math.max(2, rx1 - rx0), mm.h - 4);
+    // Minimap
+    const mm = fitCanvas(minimapCanvas);
+    mm.ctx.clearRect(0, 0, mm.w, mm.h);
+    mm.ctx.fillStyle = 'rgba(245, 158, 11, 0.32)';
+    mm.ctx.fillRect(z.sampleIn * mm.w, 2, Math.max(2, (z.sampleOut - z.sampleIn) * mm.w), mm.h - 4);
+    const tx = viewStart * mm.w, tw = Math.max(18, (viewEnd - viewStart) * mm.w);
+    mm.ctx.fillStyle = (viewEnd - viewStart) < 0.999 ? 'rgba(56, 189, 248, 0.78)' : '#353d4d';
+    mm.ctx.beginPath(); mm.ctx.roundRect(Math.min(tx, mm.w - tw), 1, tw, mm.h - 2, 3); mm.ctx.fill();
 
-      const tx = viewStart * mm.w;
-      const tw = Math.max(18, (viewEnd - viewStart) * mm.w);
-      const isZoomed = (viewEnd - viewStart) < 0.999;
-      mm.ctx.fillStyle = isZoomed ? 'rgba(56, 189, 248, 0.75)' : '#353d4d';
-      mm.ctx.beginPath();
-      mm.ctx.roundRect(Math.min(tx, mm.w - tw), 1, tw, mm.h - 2, 3);
-      mm.ctx.fill();
-    }
-
-    // Region timing readout
-    const dur = sampleBuffer.duration;
-    const inSec = params.sampleIn * dur;
-    const outSec = params.sampleOut * dur;
+    const dur = buf.duration;
     document.getElementById('regionReadout').textContent =
-      `IN: ${formatTime(inSec)}  |  OUT: ${formatTime(outSec)}  |  LEN: ${formatTime(Math.max(0, outSec - inSec))}  (Wheel: Zoom | Drag: Pan | Shift+Drag: Fine)`;
+      `IN: ${formatTime(z.sampleIn * dur)}  |  OUT: ${formatTime(z.sampleOut * dur)}  |  LEN: ${formatTime(Math.max(0, (z.sampleOut - z.sampleIn) * dur))}`;
   }
+
+  // Interactive Keyzone Strip aligned with the 4-octave keyboard [keyboardOctaveBase .. keyboardOctaveBase + 48]
+  const KBD_SPAN = 48; // 4 octaves visible!
+  function kbdNoteToX(note, w) {
+    return ((note - keyboardOctaveBase) / (KBD_SPAN + 1)) * w;
+  }
+  function kbdXToNote(x, w) {
+    return clamp(keyboardOctaveBase + Math.floor((x / Math.max(1, w)) * (KBD_SPAN + 1)), 0, 127);
+  }
+
+  function drawKeyzoneStrip() {
+    const { ctx, w, h } = fitCanvas(keyzoneCanvas);
+    ctx.clearRect(0, 0, w, h);
+
+    const drawOne = (i, isSel) => {
+      const z = zones[i];
+      const x0 = clamp(kbdNoteToX(z.lowNote, w), 0, w);
+      const x1 = clamp(kbdNoteToX(z.highNote + 1, w), 0, w);
+      if (x1 - x0 < 3) return;
+      const col = getZoneColor(i);
+
+      ctx.fillStyle = col + (isSel ? '55' : '28');
+      ctx.beginPath(); ctx.roundRect(x0 + 1, 2, Math.max(2, x1 - x0 - 2), h - 4, 4); ctx.fill();
+      ctx.strokeStyle = isSel ? col : col + '88';
+      ctx.lineWidth = isSel ? 1.8 : 1;
+      ctx.stroke();
+
+      if (isSel && (x1 - x0) >= 14) {
+        ctx.fillStyle = col;
+        ctx.fillRect(x0 + 1, 4, 3.5, h - 8);
+        ctx.fillRect(x1 - 4.5, 4, 3.5, h - 8);
+      }
+
+      // Root marker dot
+      const rx = kbdNoteToX(z.rootNote + 0.5, w);
+      if (rx >= x0 + 4 && rx <= x1 - 4) {
+        ctx.fillStyle = isSel ? '#eef2f7' : col;
+        ctx.beginPath(); ctx.arc(rx, h - 5.5, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+
+      if (x1 - x0 >= 44) {
+        ctx.fillStyle = isSel ? '#eef2f7' : col;
+        ctx.font = `${isSel ? '700' : '600'} 10px -apple-system, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x0 + 5, 0, x1 - x0 - 10, h); ctx.clip();
+        ctx.fillText(`Z${i + 1}: ${z.name} [${midiToName(z.lowNote)}-${midiToName(z.highNote)}]`, x0 + 7, h / 2);
+        ctx.restore();
+      }
+    };
+
+    for (let i = 0; i < zones.length; i++) if (i !== selectedZoneIdx) drawOne(i, false);
+    if (zones[selectedZoneIdx]) drawOne(selectedZoneIdx, true);
+  }
+
+  // Keyzone bar mouse dragging (select zone or resize LOW / HIGH edges)
+  let kzDrag = null; // 'low' | 'high'
+  keyzoneCanvas.addEventListener('pointerdown', (e) => {
+    const rect = keyzoneCanvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const z = currentZone();
+    if (z) {
+      const x0 = kbdNoteToX(z.lowNote, rect.width);
+      const x1 = kbdNoteToX(z.highNote + 1, rect.width);
+      const d0 = Math.abs(x - x0), d1 = Math.abs(x - x1);
+      if (d0 <= 9 && d0 <= d1) { kzDrag = 'low'; keyzoneCanvas.setPointerCapture(e.pointerId); return; }
+      if (d1 <= 9) { kzDrag = 'high'; keyzoneCanvas.setPointerCapture(e.pointerId); return; }
+    }
+    const note = kbdXToNote(x, rect.width);
+    for (let step = 1; step <= zones.length; step++) {
+      const idx = (selectedZoneIdx + step) % zones.length;
+      if (note >= zones[idx].lowNote && note <= zones[idx].highNote) {
+        selectZone(idx);
+        return;
+      }
+    }
+  });
+  keyzoneCanvas.addEventListener('pointermove', (e) => {
+    const rect = keyzoneCanvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const z = currentZone();
+    if (!kzDrag) {
+      if (z) {
+        const d0 = Math.abs(x - kbdNoteToX(z.lowNote, rect.width));
+        const d1 = Math.abs(x - kbdNoteToX(z.highNote + 1, rect.width));
+        keyzoneCanvas.style.cursor = (d0 <= 9 || d1 <= 9) ? 'ew-resize' : 'pointer';
+      }
+      return;
+    }
+    const note = kbdXToNote(x, rect.width);
+    if (kzDrag === 'low') z.lowNote = Math.min(note, z.highNote);
+    else if (kzDrag === 'high') z.highNote = Math.max(note, z.lowNote);
+    document.getElementById('lowNoteSelect').value = z.lowNote;
+    document.getElementById('highNoteSelect').value = z.highNote;
+    renderZoneChips();
+    drawKeyzoneStrip();
+  });
+  keyzoneCanvas.addEventListener('pointerup', () => { kzDrag = null; });
 
   function drawAdsr() {
     const { ctx, w, h } = fitCanvas(document.getElementById('adsrCanvas'));
     ctx.clearRect(0, 0, w, h);
-    const pad = 8;
-    const aw = w - pad * 2, ah = h - pad * 2;
-
-    const nA = Math.sqrt(clamp(params.attack / 5, 0.0002, 1));
-    const nD = Math.sqrt(clamp(params.decay / 5, 0.0002, 1));
-    const nR = Math.sqrt(clamp(params.release / 10, 0.0002, 1));
-    const wA = aw * (0.04 + 0.25 * nA);
-    const wD = aw * (0.04 + 0.25 * nD);
-    const wR = aw * (0.05 + 0.25 * nR);
-    const wS = Math.max(aw * 0.14, aw - (wA + wD + wR));
-    const scale = aw / (wA + wD + wS + wR);
-
-    const x0 = pad, xA = x0 + wA * scale, xD = xA + wD * scale, xS = xD + wS * scale, xR = pad + aw;
-    const yBot = pad + ah, yTop = pad, ySus = yBot - params.sustain * ah;
+    const pad = 7, aw = w - pad * 2, ah = h - pad * 2;
+    const wA = aw * (0.04 + 0.25 * Math.sqrt(clamp(globalParams.attack / 5, 0.0002, 1)));
+    const wD = aw * (0.04 + 0.25 * Math.sqrt(clamp(globalParams.decay / 5, 0.0002, 1)));
+    const wR = aw * (0.05 + 0.25 * Math.sqrt(clamp(globalParams.release / 10, 0.0002, 1)));
+    const wS = Math.max(aw * 0.14, aw - (wA + wD + wR)), sc = aw / (wA + wD + wS + wR);
+    const x0 = pad, xA = x0 + wA * sc, xD = xA + wD * sc, xS = xD + wS * sc, xR = pad + aw;
+    const yBot = pad + ah, yTop = pad, ySus = yBot - globalParams.sustain * ah;
 
     const grad = ctx.createLinearGradient(0, yTop, 0, yBot);
-    grad.addColorStop(0, 'rgba(52, 211, 153, 0.30)');
-    grad.addColorStop(1, 'rgba(52, 211, 153, 0.02)');
+    grad.addColorStop(0, 'rgba(52, 211, 153, 0.30)'); grad.addColorStop(1, 'rgba(52, 211, 153, 0.02)');
     ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(x0, yBot); ctx.lineTo(xA, yTop); ctx.lineTo(xD, ySus); ctx.lineTo(xS, ySus); ctx.lineTo(xR, yBot);
-    ctx.closePath(); ctx.fill();
-
-    ctx.strokeStyle = '#34d399';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x0, yBot); ctx.lineTo(xA, yTop); ctx.lineTo(xD, ySus); ctx.lineTo(xS, ySus); ctx.lineTo(xR, yBot);
-    ctx.stroke();
-
-    ctx.fillStyle = '#eef2f7';
-    for (const [px, py] of [[xA, yTop], [xD, ySus], [xS, ySus]]) {
-      ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI * 2); ctx.fill();
-    }
+    ctx.beginPath(); ctx.moveTo(x0, yBot); ctx.lineTo(xA, yTop); ctx.lineTo(xD, ySus); ctx.lineTo(xS, ySus); ctx.lineTo(xR, yBot); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x0, yBot); ctx.lineTo(xA, yTop); ctx.lineTo(xD, ySus); ctx.lineTo(xS, ySus); ctx.lineTo(xR, yBot); ctx.stroke();
   }
 
   function drawFilter() {
     const { ctx, w, h } = fitCanvas(document.getElementById('filterCanvas'));
     ctx.clearRect(0, 0, w, h);
-    const pad = 8;
-    const aw = w - pad * 2, ah = h - pad * 2;
-    const y0 = pad + ah * 0.38;
-
-    ctx.strokeStyle = 'rgba(43, 49, 62, 0.7)';
-    ctx.lineWidth = 1;
+    const pad = 7, aw = w - pad * 2, ah = h - pad * 2, y0 = pad + ah * 0.38;
+    ctx.strokeStyle = 'rgba(43, 49, 62, 0.7)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad, y0); ctx.lineTo(pad + aw, y0); ctx.stroke();
-
-    if (params.filterMode === 'off') {
-      ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = '#8b95a7';
-      ctx.beginPath(); ctx.moveTo(pad, y0); ctx.lineTo(pad + aw, y0); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#8b95a7';
-      ctx.font = '700 10px -apple-system, sans-serif';
-      ctx.textAlign = 'center';
+    if (globalParams.filterMode === 'off') {
+      ctx.setLineDash([4, 3]); ctx.strokeStyle = '#8b95a7';
+      ctx.beginPath(); ctx.moveTo(pad, y0); ctx.lineTo(pad + aw, y0); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#8b95a7'; ctx.font = '700 10px -apple-system, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('BYPASSED', w / 2, h / 2 + 3);
       return;
     }
-
     const logMin = Math.log10(20), logSpan = Math.log10(20000) - logMin;
-    const dbToY = (db) => {
-      const c = clamp(db, -30, 18);
-      return c >= 0 ? y0 - (c / 18) * (y0 - pad) : y0 + (-c / 30) * (pad + ah - y0);
-    };
-
-    const steps = 64;
+    const dbToY = (db) => { const c = clamp(db, -30, 18); return c >= 0 ? y0 - (c / 18) * (y0 - pad) : y0 + (-c / 30) * (pad + ah - y0); };
     const pts = [];
-    for (let i = 0; i <= steps; i++) {
-      const nx = i / steps;
-      const f = Math.pow(10, logMin + nx * logSpan);
-      const r = f / params.filterCutoff;
-      const r2 = r * r;
-      const denom = Math.sqrt((1 - r2) * (1 - r2) + (r / params.filterResonance) * (r / params.filterResonance));
-      const mag = params.filterMode === 'highpass' ? (r2 / Math.max(1e-5, denom)) : (1 / Math.max(1e-5, denom));
-      const db = 20 * Math.log10(Math.max(1e-4, mag));
-      pts.push([pad + nx * aw, dbToY(db)]);
+    for (let i = 0; i <= 60; i++) {
+      const nx = i / 60, r = Math.pow(10, logMin + nx * logSpan) / globalParams.filterCutoff, r2 = r * r;
+      const denom = Math.sqrt((1 - r2) * (1 - r2) + (r / globalParams.filterResonance) * (r / globalParams.filterResonance));
+      const mag = globalParams.filterMode === 'highpass' ? (r2 / Math.max(1e-5, denom)) : (1 / Math.max(1e-5, denom));
+      pts.push([pad + nx * aw, dbToY(20 * Math.log10(Math.max(1e-4, mag)))]);
     }
-
     const grad = ctx.createLinearGradient(0, pad, 0, pad + ah);
-    grad.addColorStop(0, 'rgba(251, 113, 133, 0.30)');
-    grad.addColorStop(1, 'rgba(251, 113, 133, 0.02)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pad + ah);
-    for (const [px, py] of pts) ctx.lineTo(px, py);
-    ctx.lineTo(pts[pts.length - 1][0], pad + ah);
-    ctx.closePath(); ctx.fill();
-
-    ctx.strokeStyle = '#fb7185';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py));
-    ctx.stroke();
-
-    const cx = pad + clamp((Math.log10(params.filterCutoff) - logMin) / logSpan, 0, 1) * aw;
-    const cy = dbToY(20 * Math.log10(params.filterResonance));
-    ctx.fillStyle = '#eef2f7';
-    ctx.beginPath(); ctx.arc(cx, cy, 2.7, 0, Math.PI * 2); ctx.fill();
+    grad.addColorStop(0, 'rgba(251, 113, 133, 0.30)'); grad.addColorStop(1, 'rgba(251, 113, 133, 0.02)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(pts[0][0], pad + ah); pts.forEach(([px, py]) => ctx.lineTo(px, py)); ctx.lineTo(pts[pts.length - 1][0], pad + ah); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)); ctx.stroke();
   }
 
   function drawVelCurve() {
     const { ctx, w, h } = fitCanvas(document.getElementById('velCanvas'));
     ctx.clearRect(0, 0, w, h);
-    const pad = 8;
-    const aw = w - pad * 2, ah = h - pad * 2;
-
-    // Linear dashed reference
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = '#384152';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(pad, pad + ah); ctx.lineTo(pad + aw, pad); ctx.stroke();
-    ctx.setLineDash([]);
-
-    const steps = 48;
+    const pad = 7, aw = w - pad * 2, ah = h - pad * 2;
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = '#384152';
+    ctx.beginPath(); ctx.moveTo(pad, pad + ah); ctx.lineTo(pad + aw, pad); ctx.stroke(); ctx.setLineDash([]);
     const pts = [];
-    for (let i = 0; i <= steps; i++) {
-      const v = i / steps;
-      const g = computeVelocityGain(v, params.velSensitivity, params.velCurve);
-      pts.push([pad + v * aw, pad + ah - g * ah]);
-    }
-
+    for (let i = 0; i <= 48; i++) { const v = i / 48; pts.push([pad + v * aw, pad + ah - computeVelocityGain(v, globalParams.velSensitivity, globalParams.velCurve) * ah]); }
     const grad = ctx.createLinearGradient(0, pad, 0, pad + ah);
-    grad.addColorStop(0, 'rgba(167, 139, 250, 0.30)');
-    grad.addColorStop(1, 'rgba(167, 139, 250, 0.02)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(pad, pad + ah);
-    for (const [px, py] of pts) ctx.lineTo(px, py);
-    ctx.lineTo(pad + aw, pad + ah);
-    ctx.closePath(); ctx.fill();
-
-    ctx.strokeStyle = '#a78bfa';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py));
-    ctx.stroke();
-
+    grad.addColorStop(0, 'rgba(167, 139, 250, 0.30)'); grad.addColorStop(1, 'rgba(167, 139, 250, 0.02)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(pad, pad + ah); pts.forEach(([px, py]) => ctx.lineTo(px, py)); ctx.lineTo(pad + aw, pad + ah); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)); ctx.stroke();
     if (lastHitAlpha > 0.02) {
-      const g = computeVelocityGain(lastHitVelocity, params.velSensitivity, params.velCurve);
-      const hx = pad + lastHitVelocity * aw;
-      const hy = pad + ah - g * ah;
-      ctx.fillStyle = `rgba(167, 139, 250, ${(lastHitAlpha * 0.4).toFixed(2)})`;
-      ctx.beginPath(); ctx.arc(hx, hy, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = `rgba(238, 242, 247, ${Math.min(1, lastHitAlpha * 1.4).toFixed(2)})`;
-      ctx.beginPath(); ctx.arc(hx, hy, 3.2, 0, Math.PI * 2); ctx.fill();
+      const hx = pad + lastHitVelocity * aw, hy = pad + ah - computeVelocityGain(lastHitVelocity, globalParams.velSensitivity, globalParams.velCurve) * ah;
+      ctx.fillStyle = `rgba(167, 139, 250, ${(lastHitAlpha * 0.4).toFixed(2)})`; ctx.beginPath(); ctx.arc(hx, hy, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(238, 242, 247, ${Math.min(1, lastHitAlpha * 1.4).toFixed(2)})`; ctx.beginPath(); ctx.arc(hx, hy, 3.2, 0, Math.PI * 2); ctx.fill();
     }
   }
 
   // =========================================================================
-  // Waveform Mouse Interaction (IN/OUT Drag, Zoom, Pan, Minimap, Drop)
+  // UI Sync & Event Wiring
   // =========================================================================
-  let waveDrag = null; // 'in' | 'out' | 'pan'
-  let waveDragX0 = 0;
-  let waveDragStartVal = 0;
-  let waveDragViewStart = 0;
-  let waveDragViewEnd = 1;
-
-  waveCanvas.addEventListener('pointerdown', (e) => {
-    if (!sampleBuffer) return;
-    const rect = waveCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const inX = normToX(params.sampleIn, rect.width);
-    const outX = normToX(params.sampleOut, rect.width);
-    const dIn = Math.abs(x - inX);
-    const dOut = Math.abs(x - outX);
-
-    waveDragX0 = x;
-    waveDragViewStart = viewStart;
-    waveDragViewEnd = viewEnd;
-
-    if (dIn <= 13 && dIn <= dOut) {
-      waveDrag = 'in';
-      waveDragStartVal = params.sampleIn;
-    } else if (dOut <= 13) {
-      waveDrag = 'out';
-      waveDragStartVal = params.sampleOut;
-    } else if ((viewEnd - viewStart) < 0.999) {
-      waveDrag = 'pan';
-    } else {
-      return;
-    }
-    waveCanvas.setPointerCapture(e.pointerId);
-  });
-
-  waveCanvas.addEventListener('pointermove', (e) => {
-    const rect = waveCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-
-    if (!waveDrag) {
-      const dIn = Math.abs(x - normToX(params.sampleIn, rect.width));
-      const dOut = Math.abs(x - normToX(params.sampleOut, rect.width));
-      if (dIn <= 13 || dOut <= 13) waveCanvas.style.cursor = 'ew-resize';
-      else if ((viewEnd - viewStart) < 0.999) waveCanvas.style.cursor = 'grab';
-      else waveCanvas.style.cursor = 'default';
-      return;
-    }
-
-    if (waveDrag === 'in' || waveDrag === 'out') {
-      let n = xToNorm(x, rect.width);
-      if (e.shiftKey) {
-        const delta = ((x - waveDragX0) / rect.width) * (viewEnd - viewStart);
-        n = clamp(waveDragStartVal + delta * 0.1, 0, 1);
-      }
-      if (waveDrag === 'in') {
-        params.sampleIn = clamp(n, 0, params.sampleOut - MIN_REGION_SPAN);
-        syncKnob('sampleIn');
-      } else {
-        params.sampleOut = clamp(n, params.sampleIn + MIN_REGION_SPAN, 1);
-        syncKnob('sampleOut');
-      }
-      invalidateLoopBake();
-      drawWaveform();
-    } else if (waveDrag === 'pan') {
-      const span = waveDragViewEnd - waveDragViewStart;
-      const deltaNorm = -((x - waveDragX0) / rect.width) * span;
-      setViewWindow(waveDragViewStart + deltaNorm, waveDragViewEnd + deltaNorm);
-    }
-  });
-
-  waveCanvas.addEventListener('pointerup', () => { waveDrag = null; });
-  waveCanvas.addEventListener('dblclick', () => setViewWindow(0, 1));
-
-  waveCanvas.addEventListener('wheel', (e) => {
-    if (!sampleBuffer) return;
-    e.preventDefault();
-    const rect = waveCanvas.getBoundingClientRect();
-    const span = viewEnd - viewStart;
-
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
-      const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      setViewWindow(viewStart + (raw / 400) * span, viewEnd + (raw / 400) * span);
-    } else {
-      const anchor = xToNorm(e.clientX - rect.left, rect.width);
-      const factor = e.deltaY < 0 ? 1.35 : (1 / 1.35);
-      const newSpan = clamp(span / factor, MIN_VIEW_SPAN, 1);
-      const frac = clamp((anchor - viewStart) / Math.max(1e-9, span), 0, 1);
-      setViewWindow(anchor - frac * newSpan, anchor + (1 - frac) * newSpan);
-    }
-  }, { passive: false });
-
-  // Minimap drag
-  let mmDrag = false, mmX0 = 0, mmStart0 = 0, mmEnd0 = 1;
-  minimapCanvas.addEventListener('pointerdown', (e) => {
-    if ((viewEnd - viewStart) >= 0.999) return;
-    const rect = minimapCanvas.getBoundingClientRect();
-    const clickNorm = clamp((e.clientX - rect.left) / rect.width, 0, 1);
-    const span = viewEnd - viewStart;
-    if (clickNorm < viewStart || clickNorm > viewEnd) {
-      setViewWindow(clickNorm - span / 2, clickNorm + span / 2);
-    }
-    mmDrag = true;
-    mmX0 = e.clientX;
-    mmStart0 = viewStart;
-    mmEnd0 = viewEnd;
-    minimapCanvas.setPointerCapture(e.pointerId);
-  });
-  minimapCanvas.addEventListener('pointermove', (e) => {
-    if (!mmDrag) return;
-    const rect = minimapCanvas.getBoundingClientRect();
-    const d = (e.clientX - mmX0) / rect.width;
-    setViewWindow(mmStart0 + d, mmEnd0 + d);
-  });
-  minimapCanvas.addEventListener('pointerup', () => { mmDrag = false; });
-
-  // File drag & drop
-  const wavePanel = document.getElementById('wavePanel');
-  ['dragenter', 'dragover'].forEach((ev) => wavePanel.addEventListener(ev, (e) => {
-    e.preventDefault();
-    wavePanel.classList.add('drag-over');
-  }));
-  ['dragleave', 'drop'].forEach((ev) => wavePanel.addEventListener(ev, (e) => {
-    e.preventDefault();
-    wavePanel.classList.remove('drag-over');
-  }));
-  wavePanel.addEventListener('drop', (e) => {
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) loadAudioFile(f);
-  });
-
-  // =========================================================================
-  // Header & Card Controls Wiring
-  // =========================================================================
-  const rootSelect = document.getElementById('rootNoteSelect');
-  for (let n = 0; n <= 127; n++) {
-    const opt = document.createElement('option');
-    opt.value = n;
-    opt.textContent = `${midiToName(n)} (${n})`;
-    if (n === 60) opt.selected = true;
-    rootSelect.appendChild(opt);
+  function renderZoneChips() {
+    const container = document.getElementById('zoneChipsContainer');
+    container.innerHTML = '';
+    zones.forEach((z, idx) => {
+      const chip = document.createElement('button');
+      chip.className = 'zone-chip' + (idx === selectedZoneIdx ? ' selected' : '');
+      const col = getZoneColor(idx);
+      if (idx === selectedZoneIdx) chip.style.borderColor = col;
+      chip.innerHTML = `<span class="dot" style="background:${col}"></span>Z${idx + 1}: ${z.name} <span style="opacity:0.75">[${midiToName(z.lowNote)}–${midiToName(z.highNote)}]</span>`;
+      chip.addEventListener('click', () => selectZone(idx));
+      container.appendChild(chip);
+    });
+    document.getElementById('delZoneBtn').disabled = zones.length <= 1;
+    document.getElementById('addZoneBtn').disabled = zones.length >= MAX_ZONES;
   }
-  rootSelect.addEventListener('change', () => {
-    params.rootNote = parseInt(rootSelect.value, 10);
+
+  function refreshZoneUi() {
+    const z = currentZone();
+    const col = getZoneColor(selectedZoneIdx);
+    renderZoneChips();
+
+    document.getElementById('lowNoteSelect').value = z.lowNote;
+    document.getElementById('highNoteSelect').value = z.highNote;
+    document.getElementById('rootNoteSelect').value = z.rootNote;
+    document.getElementById('tuneSlider').value = z.tune;
+    document.getElementById('tuneVal').textContent = `${z.tune > 0 ? '+' : ''}${z.tune.toFixed(2)} st`;
+    document.getElementById('zoneGainSlider').value = z.gainDb;
+    document.getElementById('zoneGainVal').textContent = `${z.gainDb > 0 ? '+' : ''}${z.gainDb.toFixed(1)} dB`;
+
+    const badge = document.getElementById('zoneActiveBadge');
+    badge.textContent = `Z${selectedZoneIdx + 1}: ${midiToName(z.lowNote)}–${midiToName(z.highNote)}`;
+    badge.style.color = col;
+    badge.style.borderColor = col + '88';
+    badge.style.background = col + '26';
+
+    document.getElementById('fileStatus').textContent = z.sampleBuffer
+      ? `Z${selectedZoneIdx + 1} • ${z.name} (${midiToName(z.lowNote)}–${midiToName(z.highNote)})`
+      : `Z${selectedZoneIdx + 1} • Nessun campione — carica o trascina un file audio`;
+
+    document.getElementById('metaReadout').textContent = z.sampleBuffer
+      ? `${(z.sampleBuffer.sampleRate / 1000).toFixed(1)} kHz | ${z.sampleBuffer.numberOfChannels > 1 ? 'Stereo' : 'Mono'} | Total ${formatTime(z.sampleBuffer.duration)}`
+      : '—';
+
+    Object.keys(knobRegistry).forEach(syncKnob);
+    syncModeStates();
+    setViewWindow(viewStart, viewEnd);
+    drawKeyzoneStrip();
+    renderKeyboard();
+  }
+
+  function syncModeStates() {
+    const z = currentZone();
+    document.getElementById('loopBtn').classList.toggle('active', z.loopEnabled);
+    document.getElementById('revBtn').classList.toggle('active', z.reverse);
+    document.getElementById('loopBadge').style.display = z.loopEnabled ? '' : 'none';
+    document.getElementById('revBadge').style.display = z.reverse ? '' : 'none';
+    knobRegistry.loopCrossfade.box.classList.toggle('dimmed', !z.loopEnabled);
+    const filterOff = globalParams.filterMode === 'off';
+    knobRegistry.filterCutoff.box.classList.toggle('dimmed', filterOff);
+    knobRegistry.filterResonance.box.classList.toggle('dimmed', filterOff);
+  }
+
+  // Populate MIDI note selects
+  for (const selId of ['rootNoteSelect', 'lowNoteSelect', 'highNoteSelect']) {
+    const sel = document.getElementById(selId);
+    for (let n = 0; n <= 127; n++) {
+      const opt = document.createElement('option');
+      opt.value = n;
+      opt.textContent = `${midiToName(n)} (${n})`;
+      sel.appendChild(opt);
+    }
+  }
+
+  document.getElementById('rootNoteSelect').addEventListener('change', (e) => {
+    currentZone().rootNote = parseInt(e.target.value, 10);
     updateLiveVoices();
+    drawKeyzoneStrip();
     renderKeyboard();
   });
 
+  document.getElementById('lowNoteSelect').addEventListener('change', (e) => {
+    const z = currentZone();
+    z.lowNote = parseInt(e.target.value, 10);
+    if (z.lowNote > z.highNote) z.highNote = z.lowNote;
+    refreshZoneUi();
+  });
+
+  document.getElementById('highNoteSelect').addEventListener('change', (e) => {
+    const z = currentZone();
+    z.highNote = parseInt(e.target.value, 10);
+    if (z.highNote < z.lowNote) z.lowNote = z.highNote;
+    refreshZoneUi();
+  });
+
+  document.getElementById('zoneGainSlider').addEventListener('input', (e) => {
+    const z = currentZone();
+    z.gainDb = parseFloat(e.target.value);
+    document.getElementById('zoneGainVal').textContent = `${z.gainDb > 0 ? '+' : ''}${z.gainDb.toFixed(1)} dB`;
+  });
+  document.getElementById('zoneGainSlider').addEventListener('dblclick', (e) => { e.target.value = 0; e.target.dispatchEvent(new Event('input')); });
+
+  document.getElementById('addZoneBtn').addEventListener('click', addNewZone);
+  document.getElementById('delZoneBtn').addEventListener('click', removeSelectedZone);
+
   document.getElementById('loadBtn').addEventListener('click', () => document.getElementById('fileInput').click());
   document.getElementById('fileInput').addEventListener('change', (e) => {
-    if (e.target.files[0]) loadAudioFile(e.target.files[0]);
+    if (e.target.files[0]) loadAudioFileIntoSelectedZone(e.target.files[0]);
     e.target.value = '';
   });
-  document.getElementById('demoBtn').addEventListener('click', createDemoSample);
+  document.getElementById('demoBtn').addEventListener('click', () => synthesizeDemoForZone(currentZone(), selectedZoneIdx));
 
   const tuneSlider = document.getElementById('tuneSlider');
   tuneSlider.addEventListener('input', () => {
-    params.tune = parseFloat(tuneSlider.value);
-    document.getElementById('tuneVal').textContent = `${params.tune > 0 ? '+' : ''}${params.tune.toFixed(2)} st`;
+    currentZone().tune = parseFloat(tuneSlider.value);
+    document.getElementById('tuneVal').textContent = `${currentZone().tune > 0 ? '+' : ''}${currentZone().tune.toFixed(2)} st`;
     updateLiveVoices();
   });
   tuneSlider.addEventListener('dblclick', () => { tuneSlider.value = 0; tuneSlider.dispatchEvent(new Event('input')); });
 
   const gainSlider = document.getElementById('gainSlider');
   gainSlider.addEventListener('input', () => {
-    params.outputGainDb = parseFloat(gainSlider.value);
-    document.getElementById('gainVal').textContent = `${params.outputGainDb > 0 ? '+' : ''}${params.outputGainDb.toFixed(1)} dB`;
+    globalParams.outputGainDb = parseFloat(gainSlider.value);
+    document.getElementById('gainVal').textContent = `${globalParams.outputGainDb > 0 ? '+' : ''}${globalParams.outputGainDb.toFixed(1)} dB`;
     updateLiveVoices();
   });
   gainSlider.addEventListener('dblclick', () => { gainSlider.value = 0; gainSlider.dispatchEvent(new Event('input')); });
 
-  document.getElementById('zoomInBtn').addEventListener('click', () => {
-    const mid = 0.5 * (viewStart + viewEnd), span = (viewEnd - viewStart) / 1.6;
-    setViewWindow(mid - span / 2, mid + span / 2);
-  });
-  document.getElementById('zoomOutBtn').addEventListener('click', () => {
-    const mid = 0.5 * (viewStart + viewEnd), span = (viewEnd - viewStart) * 1.6;
-    setViewWindow(mid - span / 2, mid + span / 2);
-  });
+  document.getElementById('zoomInBtn').addEventListener('click', () => { const m = 0.5 * (viewStart + viewEnd), s = (viewEnd - viewStart) / 1.6; setViewWindow(m - s / 2, m + s / 2); });
+  document.getElementById('zoomOutBtn').addEventListener('click', () => { const m = 0.5 * (viewStart + viewEnd), s = (viewEnd - viewStart) * 1.6; setViewWindow(m - s / 2, m + s / 2); });
   document.getElementById('zoomFitBtn').addEventListener('click', () => setViewWindow(0, 1));
 
-  function syncModeStates() {
-    document.getElementById('loopBtn').classList.toggle('active', params.loopEnabled);
-    document.getElementById('revBtn').classList.toggle('active', params.reverse);
-    document.getElementById('loopBadge').style.display = params.loopEnabled ? '' : 'none';
-    document.getElementById('revBadge').style.display = params.reverse ? '' : 'none';
-    knobRegistry.loopCrossfade.box.classList.toggle('dimmed', !params.loopEnabled);
-    const filterOff = params.filterMode === 'off';
-    knobRegistry.filterCutoff.box.classList.toggle('dimmed', filterOff);
-    knobRegistry.filterResonance.box.classList.toggle('dimmed', filterOff);
-  }
-
   document.getElementById('loopBtn').addEventListener('click', () => {
-    params.loopEnabled = !params.loopEnabled;
-    invalidateLoopBake();
-    syncModeStates();
-    drawWaveform();
+    const z = currentZone(); z.loopEnabled = !z.loopEnabled; z.loopBakedBuffer = null; syncModeStates(); drawWaveform();
   });
-
   document.getElementById('revBtn').addEventListener('click', () => {
-    params.reverse = !params.reverse;
-    invalidateLoopBake();
-    syncModeStates();
-    drawWaveform();
+    const z = currentZone(); z.reverse = !z.reverse; z.loopBakedBuffer = null; syncModeStates(); drawWaveform();
   });
-
   document.getElementById('resetRegionBtn').addEventListener('click', () => {
-    params.sampleIn = 0;
-    params.sampleOut = 1;
-    invalidateLoopBake();
-    syncKnob('sampleIn');
-    syncKnob('sampleOut');
-    drawWaveform();
+    const z = currentZone(); z.sampleIn = 0; z.sampleOut = 1; z.loopBakedBuffer = null; syncKnob('sampleIn'); syncKnob('sampleOut'); drawWaveform();
+  });
+  document.getElementById('filterModeSelect').addEventListener('change', (e) => {
+    globalParams.filterMode = e.target.value; syncModeStates(); drawFilter(); updateLiveVoices();
   });
 
-  document.getElementById('filterModeSelect').addEventListener('change', (e) => {
-    params.filterMode = e.target.value;
-    syncModeStates();
-    drawFilter();
-    updateLiveVoices();
+  // Waveform mouse interactions
+  let waveDrag = null, waveDragX0 = 0, waveDragStartVal = 0, waveDragViewStart = 0, waveDragViewEnd = 1;
+  waveCanvas.addEventListener('pointerdown', (e) => {
+    const z = currentZone(); if (!z || !z.sampleBuffer) return;
+    const rect = waveCanvas.getBoundingClientRect(), x = e.clientX - rect.left;
+    const dIn = Math.abs(x - normToX(z.sampleIn, rect.width)), dOut = Math.abs(x - normToX(z.sampleOut, rect.width));
+    waveDragX0 = x; waveDragViewStart = viewStart; waveDragViewEnd = viewEnd;
+    if (dIn <= 13 && dIn <= dOut) { waveDrag = 'in'; waveDragStartVal = z.sampleIn; }
+    else if (dOut <= 13) { waveDrag = 'out'; waveDragStartVal = z.sampleOut; }
+    else if ((viewEnd - viewStart) < 0.999) waveDrag = 'pan';
+    else return;
+    waveCanvas.setPointerCapture(e.pointerId);
   });
+  waveCanvas.addEventListener('pointermove', (e) => {
+    const z = currentZone(); if (!z) return;
+    const rect = waveCanvas.getBoundingClientRect(), x = e.clientX - rect.left;
+    if (!waveDrag) {
+      const dIn = Math.abs(x - normToX(z.sampleIn, rect.width)), dOut = Math.abs(x - normToX(z.sampleOut, rect.width));
+      waveCanvas.style.cursor = (dIn <= 13 || dOut <= 13) ? 'ew-resize' : ((viewEnd - viewStart) < 0.999 ? 'grab' : 'default');
+      return;
+    }
+    if (waveDrag === 'in' || waveDrag === 'out') {
+      let n = xToNorm(x, rect.width);
+      if (e.shiftKey) n = clamp(waveDragStartVal + ((x - waveDragX0) / rect.width) * (viewEnd - viewStart) * 0.1, 0, 1);
+      if (waveDrag === 'in') { z.sampleIn = clamp(n, 0, z.sampleOut - MIN_REGION_SPAN); syncKnob('sampleIn'); }
+      else { z.sampleOut = clamp(n, z.sampleIn + MIN_REGION_SPAN, 1); syncKnob('sampleOut'); }
+      z.loopBakedBuffer = null; drawWaveform();
+    } else if (waveDrag === 'pan') {
+      const span = waveDragViewEnd - waveDragViewStart;
+      setViewWindow(waveDragViewStart - ((x - waveDragX0) / rect.width) * span, waveDragViewEnd - ((x - waveDragX0) / rect.width) * span);
+    }
+  });
+  waveCanvas.addEventListener('pointerup', () => { waveDrag = null; });
+  waveCanvas.addEventListener('dblclick', () => setViewWindow(0, 1));
+  waveCanvas.addEventListener('wheel', (e) => {
+    const z = currentZone(); if (!z || !z.sampleBuffer) return; e.preventDefault();
+    const rect = waveCanvas.getBoundingClientRect(), span = viewEnd - viewStart;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+      const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      setViewWindow(viewStart + (raw / 400) * span, viewEnd + (raw / 400) * span);
+    } else {
+      const anchor = xToNorm(e.clientX - rect.left, rect.width);
+      const newSpan = clamp(span / (e.deltaY < 0 ? 1.35 : 1 / 1.35), MIN_VIEW_SPAN, 1);
+      const frac = clamp((anchor - viewStart) / Math.max(1e-9, span), 0, 1);
+      setViewWindow(anchor - frac * newSpan, anchor + (1 - frac) * newSpan);
+    }
+  }, { passive: false });
+
+  let mmDrag = false, mmX0 = 0, mmS0 = 0, mmE0 = 1;
+  minimapCanvas.addEventListener('pointerdown', (e) => {
+    if ((viewEnd - viewStart) >= 0.999) return;
+    const rect = minimapCanvas.getBoundingClientRect(), c = clamp((e.clientX - rect.left) / rect.width, 0, 1), span = viewEnd - viewStart;
+    if (c < viewStart || c > viewEnd) setViewWindow(c - span / 2, c + span / 2);
+    mmDrag = true; mmX0 = e.clientX; mmS0 = viewStart; mmE0 = viewEnd; minimapCanvas.setPointerCapture(e.pointerId);
+  });
+  minimapCanvas.addEventListener('pointermove', (e) => { if (!mmDrag) return; const d = (e.clientX - mmX0) / minimapCanvas.getBoundingClientRect().width; setViewWindow(mmS0 + d, mmE0 + d); });
+  minimapCanvas.addEventListener('pointerup', () => { mmDrag = false; });
+
+  const wavePanel = document.getElementById('wavePanel');
+  ['dragenter', 'dragover'].forEach((ev) => wavePanel.addEventListener(ev, (e) => { e.preventDefault(); wavePanel.classList.add('drag-over'); }));
+  ['dragleave', 'drop'].forEach((ev) => wavePanel.addEventListener(ev, (e) => { e.preventDefault(); wavePanel.classList.remove('drag-over'); }));
+  wavePanel.addEventListener('drop', (e) => { const f = e.dataTransfer?.files?.[0]; if (f) loadAudioFileIntoSelectedZone(f); });
 
   // =========================================================================
-  // Playable Piano Keyboard + QWERTY + Web MIDI API
+  // Playable 4-Octave Piano Keyboard + QWERTY + Web MIDI
   // =========================================================================
   const keyElems = new Map();
   const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
@@ -1760,182 +1650,121 @@
     const kbd = document.getElementById('keyboard');
     kbd.innerHTML = '';
     keyElems.clear();
-
-    const startNote = keyboardOctaveBase;
-    const endNote = keyboardOctaveBase + 36; // 3 octaves
+    const s = keyboardOctaveBase, e = keyboardOctaveBase + KBD_SPAN;
     const whites = [];
-    for (let n = startNote; n <= endNote; n++) if (!isBlack(n)) whites.push(n);
+    for (let n = s; n <= e; n++) if (!isBlack(n)) whites.push(n);
 
+    const selRoot = currentZone() ? currentZone().rootNote : 60;
     whites.forEach((n) => {
       const el = document.createElement('div');
-      el.className = 'key-white' + (n === params.rootNote ? ' root-key' : '');
+      el.className = 'key-white' + (n === selRoot ? ' root-key' : '');
       if (n % 12 === 0) el.textContent = midiToName(n);
-      bindKeyPointer(el, n);
-      kbd.appendChild(el);
-      keyElems.set(n, el);
+      bindKey(el, n); kbd.appendChild(el); keyElems.set(n, el);
     });
 
     const wStep = 100 / whites.length;
-    let wIdx = 0;
-    for (let n = startNote; n <= endNote; n++) {
-      if (!isBlack(n)) { wIdx++; continue; }
+    let wi = 0;
+    for (let n = s; n <= e; n++) {
+      if (!isBlack(n)) { wi++; continue; }
       const el = document.createElement('div');
       el.className = 'key-black';
       el.style.width = `${wStep * 0.64}%`;
-      el.style.left = `${wIdx * wStep - wStep * 0.32}%`;
-      bindKeyPointer(el, n);
-      kbd.appendChild(el);
-      keyElems.set(n, el);
+      el.style.left = `${wi * wStep - wStep * 0.32}%`;
+      bindKey(el, n); kbd.appendChild(el); keyElems.set(n, el);
     }
   }
 
-  function bindKeyPointer(el, midiNote) {
+  function bindKey(el, n) {
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const vel = clamp((e.clientY - rect.top) / rect.height, 0.15, 1.0);
-      noteOn(midiNote, vel);
+      const r = el.getBoundingClientRect();
+      noteOn(n, clamp((e.clientY - r.top) / r.height, 0.15, 1.0));
       el.setPointerCapture(e.pointerId);
     });
-    const end = () => noteOff(midiNote);
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerup', () => noteOff(n));
+    el.addEventListener('pointercancel', () => noteOff(n));
   }
 
-  function highlightKey(midiNote, on) {
-    const el = keyElems.get(midiNote);
-    if (el) el.classList.toggle('active', on);
-  }
+  const highlightKey = (n, on) => { const el = keyElems.get(n); if (el) el.classList.toggle('active', on); };
 
-  // QWERTY keyboard mapping
-  const PC_MAP = {
-    a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11,
-    k: 12, o: 13, l: 14, p: 15, ';': 16
-  };
-  const heldPcKeys = new Set();
+  const PC_MAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16 };
+  const heldPc = new Set();
+  const pcVel = document.getElementById('pcVelSlider');
+  pcVel.addEventListener('input', () => { document.getElementById('pcVelVal').textContent = pcVel.value; });
 
-  const pcVelSlider = document.getElementById('pcVelSlider');
-  pcVelSlider.addEventListener('input', () => {
-    document.getElementById('pcVelVal').textContent = pcVelSlider.value;
-  });
-
-  function updateOctLabel() {
-    document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
-  }
   document.getElementById('octDownBtn').addEventListener('click', () => {
     pcKeyBaseMidi = Math.max(24, pcKeyBaseMidi - 12);
-    keyboardOctaveBase = clamp(pcKeyBaseMidi - 12, 24, 72);
-    updateOctLabel();
-    renderKeyboard();
+    keyboardOctaveBase = clamp(pcKeyBaseMidi - 24, 12, 72);
+    document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
+    drawKeyzoneStrip(); renderKeyboard();
   });
   document.getElementById('octUpBtn').addEventListener('click', () => {
     pcKeyBaseMidi = Math.min(84, pcKeyBaseMidi + 12);
-    keyboardOctaveBase = clamp(pcKeyBaseMidi - 12, 24, 72);
-    updateOctLabel();
-    renderKeyboard();
+    keyboardOctaveBase = clamp(pcKeyBaseMidi - 24, 12, 72);
+    document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
+    drawKeyzoneStrip(); renderKeyboard();
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
     const k = e.key.toLowerCase();
     if (k === 'z') { document.getElementById('octDownBtn').click(); return; }
     if (k === 'x') { document.getElementById('octUpBtn').click(); return; }
-    if (k in PC_MAP && !heldPcKeys.has(k)) {
-      heldPcKeys.add(k);
-      const vel = parseInt(pcVelSlider.value, 10) / 127;
-      noteOn(pcKeyBaseMidi + PC_MAP[k], vel);
-    }
+    if (k in PC_MAP && !heldPc.has(k)) { heldPc.add(k); noteOn(pcKeyBaseMidi + PC_MAP[k], parseInt(pcVel.value, 10) / 127); }
   });
-
   window.addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase();
-    if (heldPcKeys.has(k)) {
-      heldPcKeys.delete(k);
-      noteOff(pcKeyBaseMidi + PC_MAP[k]);
-    }
+    if (heldPc.has(k)) { heldPc.delete(k); noteOff(pcKeyBaseMidi + PC_MAP[k]); }
   });
 
-  // Web MIDI API support
   if (navigator.requestMIDIAccess) {
     navigator.requestMIDIAccess().then((midi) => {
-      const bindInputs = () => {
-        let count = 0;
-        for (const input of midi.inputs.values()) {
-          count++;
-          input.onmidimessage = (msg) => {
-            const [status, d1, d2] = msg.data;
-            const cmd = status & 0xf0;
+      const bind = () => {
+        let c = 0;
+        for (const inp of midi.inputs.values()) {
+          c++;
+          inp.onmidimessage = (m) => {
+            const [st, d1, d2] = m.data, cmd = st & 0xf0;
             if (cmd === 0x90 && d2 > 0) noteOn(d1, d2 / 127);
             else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
           };
         }
-        const pill = document.getElementById('midiPill');
-        pill.textContent = count > 0 ? `MIDI: ${count} in` : 'MIDI: pronto';
-        pill.classList.toggle('connected', count > 0);
+        const p = document.getElementById('midiPill');
+        p.textContent = c > 0 ? `MIDI: ${c} in` : 'MIDI: pronto';
+        p.classList.toggle('connected', c > 0);
       };
-      bindInputs();
-      midi.onstatechange = bindInputs;
+      bind(); midi.onstatechange = bind;
     }).catch(() => {});
   }
 
-  // =========================================================================
-  // Animation Loop (Playhead, Stereo Peak Meter, Velocity Hit Fade)
-  // =========================================================================
-  const meterBufL = new Float32Array(256);
-  const meterBufR = new Float32Array(256);
-  let smoothL = 0, smoothR = 0;
-
+  // Animation loop
+  const mL = new Float32Array(256), mR = new Float32Array(256);
+  let sL = 0, sR = 0;
   function tick() {
     if (activeVoices.length > 0) drawWaveform();
-
-    if (lastHitAlpha > 0.01) {
-      lastHitAlpha *= 0.89;
-      if (lastHitAlpha <= 0.01) lastHitAlpha = 0;
-      drawVelCurve();
-    }
-
+    if (lastHitAlpha > 0.01) { lastHitAlpha *= 0.89; if (lastHitAlpha <= 0.01) lastHitAlpha = 0; drawVelCurve(); }
     if (analyserL && analyserR) {
-      analyserL.getFloatTimeDomainData(meterBufL);
-      analyserR.getFloatTimeDomainData(meterBufR);
-      let pkL = 0, pkR = 0;
-      for (let i = 0; i < meterBufL.length; i++) {
-        pkL = Math.max(pkL, Math.abs(meterBufL[i]));
-        pkR = Math.max(pkR, Math.abs(meterBufR[i]));
-      }
-      smoothL = Math.max(pkL, smoothL * 0.85);
-      smoothR = Math.max(pkR, smoothR * 0.85);
-
-      const paintMeter = (id, pk) => {
-        const el = document.getElementById(id);
-        const db = pk > 1e-5 ? 20 * Math.log10(pk) : -60;
-        const pct = clamp(((db + 60) / 60) * 100, 0, 100);
-        el.style.height = `${pct.toFixed(1)}%`;
+      analyserL.getFloatTimeDomainData(mL); analyserR.getFloatTimeDomainData(mR);
+      let pL = 0, pR = 0;
+      for (let i = 0; i < 256; i++) { pL = Math.max(pL, Math.abs(mL[i])); pR = Math.max(pR, Math.abs(mR[i])); }
+      sL = Math.max(pL, sL * 0.85); sR = Math.max(pR, sR * 0.85);
+      for (const [id, pk] of [['meterL', sL], ['meterR', sR]]) {
+        const el = document.getElementById(id), db = pk > 1e-5 ? 20 * Math.log10(pk) : -60;
+        el.style.height = `${clamp(((db + 60) / 60) * 100, 0, 100).toFixed(1)}%`;
         el.style.background = db > -3 ? 'var(--red)' : (db > -12 ? 'var(--amber)' : 'var(--emerald)');
-      };
-      paintMeter('meterL', smoothL);
-      paintMeter('meterR', smoothR);
+      }
     }
-
     requestAnimationFrame(tick);
   }
 
-  window.addEventListener('resize', () => {
-    drawWaveform();
-    drawAdsr();
-    drawFilter();
-    drawVelCurve();
-  });
+  window.addEventListener('resize', () => { drawWaveform(); drawKeyzoneStrip(); drawAdsr(); drawFilter(); drawVelCurve(); });
 
-  // Init UI
-  syncModeStates();
-  updateOctLabel();
-  renderKeyboard();
-  drawAdsr();
-  drawFilter();
-  drawVelCurve();
-  // Create demo buffer lazily on first gesture or render empty waveform prompt until clicked
-  try { createDemoSample(); } catch (_) { drawWaveform(); }
+  // Bootstrap Zone 1
+  const z1 = createZoneObj(0, 127, 60, 'Zona 1');
+  zones.push(z1);
+  selectedZoneIdx = 0;
+  try { synthesizeDemoForZone(z1, 0); } catch (_) { refreshZoneUi(); }
+  drawAdsr(); drawFilter(); drawVelCurve();
   requestAnimationFrame(tick);
 })();
 </script>

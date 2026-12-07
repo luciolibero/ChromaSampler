@@ -502,6 +502,138 @@ void testProcessorWavLoadAndStateRoundTrip()
     tempWav.deleteFile();
 }
 
+void testMultiZoneSplitsAndLayers()
+{
+    constexpr double sr = 48000.0;
+    auto sampleA = makeConstantSample(12000, 0.30f, sr);
+    auto sampleB = makeConstantSample(12000, 0.70f, sr);
+
+    // 1. Split keyboard: Zone 1 [36..59] -> 0.30, Zone 2 [60..84] -> 0.70
+    {
+        chroma::SamplerEngine engine;
+        engine.prepare(sr, 512);
+
+        auto zones = std::make_shared<chroma::ZoneList>();
+        chroma::SampleZone z1;
+        z1.id = 1; z1.sample = sampleA; z1.lowNote = 36; z1.highNote = 59; z1.rootNote = 48;
+        chroma::SampleZone z2;
+        z2.id = 2; z2.sample = sampleB; z2.lowNote = 60; z2.highNote = 84; z2.rootNote = 72;
+        zones->push_back(z1);
+        zones->push_back(z2);
+
+        chroma::SamplerParamsSnapshot params;
+        params.attack = 0.001f; params.decay = 0.001f; params.sustain = 1.0f;
+        params.velSensitivity = 0.0f; params.filterMode = chroma::FilterMode::Off;
+
+        juce::AudioBuffer<float> out(2, 512);
+        juce::MidiBuffer midi;
+
+        // Out-of-range note (30) should stay silent
+        midi.addEvent(juce::MidiMessage::noteOn(1, 30, 1.0f), 0);
+        engine.processBlock(out, midi, params, zones, 1);
+        check(engine.getActiveVoiceCount() == 0, "Note outside all keyzones triggers 0 voices");
+        checkNear(out.getSample(0, 200), 0.0f, 1e-4f, "Note outside all keyzones outputs silence");
+
+        // Note 48 -> Zone 1 only (0.30)
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(1, 48, 1.0f), 0);
+        engine.processBlock(out, midi, params, zones, 1);
+        check(engine.getActiveVoiceCount() == 1, "Note inside Zone 1 triggers 1 voice");
+        checkNear(out.getSample(0, 200), 0.30f, 0.02f, "Zone 1 sample renders at 0.30");
+
+        // Release Zone 1, trigger Note 72 -> Zone 2 only (0.70)
+        engine.reset();
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(1, 72, 1.0f), 0);
+        engine.processBlock(out, midi, params, zones, 2);
+        check(engine.getActiveVoiceCount() == 1, "Note inside Zone 2 triggers 1 voice");
+        checkNear(out.getSample(0, 200), 0.70f, 0.02f, "Zone 2 sample renders at 0.70");
+    }
+
+    // 2. Overlapping layer: Note 60 triggers BOTH zones (0.30 + 0.70 = 1.00)
+    {
+        chroma::SamplerEngine engine;
+        engine.prepare(sr, 512);
+
+        auto zones = std::make_shared<chroma::ZoneList>();
+        chroma::SampleZone z1;
+        z1.id = 1; z1.sample = sampleA; z1.lowNote = 48; z1.highNote = 72; z1.rootNote = 60;
+        chroma::SampleZone z2;
+        z2.id = 2; z2.sample = sampleB; z2.lowNote = 60; z2.highNote = 84; z2.rootNote = 60;
+        zones->push_back(z1);
+        zones->push_back(z2);
+
+        chroma::SamplerParamsSnapshot params;
+        params.attack = 0.001f; params.decay = 0.001f; params.sustain = 1.0f;
+        params.velSensitivity = 0.0f; params.filterMode = chroma::FilterMode::Off;
+
+        juce::AudioBuffer<float> out(2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f), 0);
+        engine.processBlock(out, midi, params, zones, 1);
+        check(engine.getActiveVoiceCount() == 2, "Overlapping keyzones layer both voices on shared note");
+        checkNear(out.getSample(0, 200), 1.00f, 0.03f, "Layered zones sum cleanly (0.30 + 0.70)");
+    }
+
+    // 3. Processor multi-zone addZone, setZoneRange, and state save/restore
+    {
+        const juce::File wav1 = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("chroma_z1.wav");
+        const juce::File wav2 = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("chroma_z2.wav");
+        auto writeWav = [&](const juce::File& f, float val)
+        {
+            f.deleteFile();
+            juce::WavAudioFormat fmt;
+            if (auto fs = f.createOutputStream())
+            {
+                std::unique_ptr<juce::OutputStream> os(std::move(fs));
+                juce::AudioFormatWriterOptions opt;
+                opt = opt.withSampleRate(48000.0).withNumChannels(1).withBitsPerSample(16);
+                if (auto w = fmt.createWriterFor(os, opt))
+                {
+                    juce::AudioBuffer<float> b(1, 2400);
+                    for (int i = 0; i < 2400; ++i) b.setSample(0, i, val);
+                    w->writeFromAudioSampleBuffer(b, 0, 2400);
+                }
+            }
+        };
+        writeWav(wav1, 0.25f);
+        writeWav(wav2, 0.75f);
+
+        juce::MemoryBlock stateBlock;
+        {
+            ChromaSamplerAudioProcessor proc;
+            proc.prepareToPlay(48000.0, 512);
+            juce::String err;
+            check(proc.loadSampleForZone(0, wav1, err), "Load WAV into Zone 0");
+            const int z2Idx = proc.addZone();
+            check(z2Idx == 1, "addZone returns index 1");
+            check(proc.loadSampleForZone(1, wav2, err), "Load WAV into Zone 1");
+            proc.setZoneRange(0, 36, 55);
+            proc.setZoneRange(1, 56, 88);
+            proc.setZoneGainDb(1, -6.0f);
+            proc.getStateInformation(stateBlock);
+        }
+
+        {
+            ChromaSamplerAudioProcessor restored;
+            restored.prepareToPlay(48000.0, 512);
+            restored.setStateInformation(stateBlock.getData(), static_cast<int>(stateBlock.getSize()));
+            auto zs = restored.getZonesSnapshot();
+            check(zs != nullptr && zs->size() == 2, "Restored processor has 2 zones");
+            if (zs && zs->size() == 2)
+            {
+                check((*zs)[0].lowNote == 36 && (*zs)[0].highNote == 55, "Restored Zone 0 note range [36..55]");
+                check((*zs)[1].lowNote == 56 && (*zs)[1].highNote == 88, "Restored Zone 1 note range [56..88]");
+                checkNear((*zs)[1].gainDb, -6.0f, 0.05f, "Restored Zone 1 gainDb (-6 dB)");
+                check((*zs)[0].hasValidSample() && (*zs)[1].hasValidSample(), "Both zone WAV files reloaded on state recall");
+            }
+        }
+
+        wav1.deleteFile();
+        wav2.deleteFile();
+    }
+}
+
 } // namespace
 
 int main()
@@ -518,6 +650,7 @@ int main()
     testVelocityAudioScaling();
     testChromaticPitchAndPolyphony();
     testProcessorWavLoadAndStateRoundTrip();
+    testMultiZoneSplitsAndLayers();
 
     std::cout << "ChromaSamplerTests finished: " << gPassed << " passed, " << gFailed << " failed.\n";
     return (gFailed == 0) ? 0 : 1;

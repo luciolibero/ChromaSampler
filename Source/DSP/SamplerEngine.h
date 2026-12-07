@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SampleBufferData.h"
+#include "SampleZone.h"
 #include "SamplerParameters.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -13,15 +14,14 @@ namespace chroma
 {
 
 /**
- * Polyphonic chromatic sampler DSP engine.
+ * Polyphonic multi-zone chromatic sampler DSP engine.
  *
  * Designed for real-time audio rendering:
  * - Zero heap allocations in processBlock
+ * - Multi-zone key mapping: each SampleZone has its own [lowNote, highNote], rootNote,
+ *   In/Out region, Loop/Crossfade, Reverse, Tune, and Gain (supports keyboard splits & layers)
  * - Sample-accurate MIDI event handling (Note On/Off, Sustain CC64, Pitch Bend, All Notes Off)
- * - Dynamic In/Out sample region trimming with click-free edge micro-fade
- * - Seamless equal-power Loop Crossfade between In and Out + Reverse playback mode
- * - Per-voice ADSR envelope
- * - Per-voice TPT State-Variable Filter (Off / Low-Pass / High-Pass) with smoothed Cutoff & Resonance
+ * - Per-voice ADSR envelope & TPT State-Variable Filter (Off / Low-Pass / High-Pass)
  * - Velocity sensitivity + response curve scaling
  * - Catmull-Rom cubic interpolation for clean chromatic pitch shifting
  */
@@ -36,8 +36,17 @@ public:
     void reset() noexcept;
 
     /**
-     * Renders audio for the current block, consuming sample-accurate MIDI events.
-     * The output buffer is cleared before rendering.
+     * Multi-zone processBlock: triggers every zone whose [lowNote, highNote] covers an incoming MIDI note.
+     * Playhead telemetry tracks voices belonging to selectedZoneId (or newest voice if selectedZoneId <= 0).
+     */
+    void processBlock(juce::AudioBuffer<float>& outputBuffer,
+                      const juce::MidiBuffer& midiMessages,
+                      const SamplerParamsSnapshot& params,
+                      const ZoneListPtr& zones,
+                      int selectedZoneId = -1) noexcept;
+
+    /**
+     * Convenience single-sample overload (full keyboard range 0..127 using params).
      */
     void processBlock(juce::AudioBuffer<float>& outputBuffer,
                       const juce::MidiBuffer& midiMessages,
@@ -65,7 +74,18 @@ private:
         bool releasing = false;
         bool sustained = false;
         int midiNote = 60;
+        int zoneId = 0;
         uint64_t triggerOrder = 0;
+
+        // Per-voice zone parameters (updated live from ZoneList or selected-zone APVTS)
+        int rootNote = 60;
+        float tuneSemitones = 0.0f;
+        float sampleIn = 0.0f;
+        float sampleOut = 1.0f;
+        bool loopEnabled = false;
+        float loopCrossfade = 0.05f;
+        bool reverse = false;
+        float zoneGainLinear = 1.0f;
 
         double sourcePosition = 0.0;
         double pitchIncrement = 1.0;
@@ -82,6 +102,7 @@ private:
             active = false;
             releasing = false;
             sustained = false;
+            zoneId = 0;
             sourcePosition = 0.0;
             adsr.reset();
             svfFilter.reset();
@@ -91,12 +112,13 @@ private:
 
     void handleMidiMessage(const juce::MidiMessage& msg,
                            const SamplerParamsSnapshot& params,
-                           const SampleBufferPtr& activeSample) noexcept;
+                           const SampleZone* zonesData,
+                           size_t numZones) noexcept;
 
-    void startVoice(int midiNote,
-                    float velocity,
-                    const SamplerParamsSnapshot& params,
-                    const SampleBufferPtr& activeSample) noexcept;
+    void startVoiceForZone(int midiNote,
+                           float velocity,
+                           const SamplerParamsSnapshot& params,
+                           const SampleZone& zone) noexcept;
 
     void stopVoice(int midiNote) noexcept;
     void releaseSustainedVoices() noexcept;
@@ -105,13 +127,23 @@ private:
     void renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
                         int startSample,
                         int numSamples,
-                        const SamplerParamsSnapshot& params) noexcept;
+                        const SamplerParamsSnapshot& params,
+                        const SampleZone* zonesData,
+                        size_t numZones) noexcept;
 
     double computePitchIncrement(const SampleBufferData& sample,
                                  int midiNote,
-                                 const SamplerParamsSnapshot& params) const noexcept;
+                                 int rootNote,
+                                 float tuneSemitones) const noexcept;
 
     static float interpolateCatmullRom(const float* data, int numSamples, double position) noexcept;
+
+    void processBlockInternal(juce::AudioBuffer<float>& outputBuffer,
+                              const juce::MidiBuffer& midiMessages,
+                              const SamplerParamsSnapshot& params,
+                              const SampleZone* zonesData,
+                              size_t numZones,
+                              int selectedZoneId) noexcept;
 
     std::array<Voice, kMaxVoices> voices;
     double hostSampleRate = 44100.0;

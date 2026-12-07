@@ -76,10 +76,11 @@ std::pair<int, int> SamplerEngine::computeSampleBounds(int numSamples, float nor
 
 double SamplerEngine::computePitchIncrement(const SampleBufferData& sample,
                                             int midiNote,
-                                            const SamplerParamsSnapshot& params) const noexcept
+                                            int rootNote,
+                                            float tuneSemitones) const noexcept
 {
-    const double semitoneOffset = static_cast<double>(midiNote - params.rootNote)
-                                + static_cast<double>(params.tuneSemitones)
+    const double semitoneOffset = static_cast<double>(midiNote - rootNote)
+                                + static_cast<double>(tuneSemitones)
                                 + static_cast<double>(pitchBendSemitones);
     const double pitchRatio = std::pow(2.0, semitoneOffset / 12.0);
     const double rateRatio = sample.sampleRate / hostSampleRate;
@@ -112,12 +113,12 @@ float SamplerEngine::interpolateCatmullRom(const float* data, int numSamples, do
     return ((c3 * frac + c2) * frac + c1) * frac + c0;
 }
 
-void SamplerEngine::startVoice(int midiNote,
-                               float velocity,
-                               const SamplerParamsSnapshot& params,
-                               const SampleBufferPtr& activeSample) noexcept
+void SamplerEngine::startVoiceForZone(int midiNote,
+                                      float velocity,
+                                      const SamplerParamsSnapshot& params,
+                                      const SampleZone& zone) noexcept
 {
-    if (!activeSample || !activeSample->isValid())
+    if (!zone.hasValidSample())
         return;
 
     // Select voice: free voice > oldest releasing voice > oldest active voice
@@ -154,20 +155,31 @@ void SamplerEngine::startVoice(int midiNote,
         return;
 
     const auto [startSample, endSample] = computeSampleBounds(
-        activeSample->getNumSamples(), params.sampleIn, params.sampleOut);
+        zone.sample->getNumSamples(), zone.sampleIn, zone.sampleOut);
 
     chosen->active = true;
     chosen->releasing = false;
     chosen->sustained = false;
     chosen->midiNote = midiNote;
+    chosen->zoneId = zone.id;
     chosen->triggerOrder = ++triggerCounter;
-    chosen->sample = activeSample;
-    chosen->sourcePosition = params.reverse
+    chosen->sample = zone.sample;
+
+    chosen->rootNote = zone.rootNote;
+    chosen->tuneSemitones = zone.tuneSemitones;
+    chosen->sampleIn = zone.sampleIn;
+    chosen->sampleOut = zone.sampleOut;
+    chosen->loopEnabled = zone.loopEnabled;
+    chosen->loopCrossfade = zone.loopCrossfade;
+    chosen->reverse = zone.reverse;
+    chosen->zoneGainLinear = juce::Decibels::decibelsToGain(zone.gainDb, -100.0f);
+
+    chosen->sourcePosition = zone.reverse
         ? static_cast<double>(std::max(startSample, endSample - 1))
         : static_cast<double>(startSample);
     chosen->rawVelocity = std::clamp(velocity, 0.0f, 1.0f);
     chosen->velocityGain = computeVelocityGain(chosen->rawVelocity, params.velSensitivity, params.velCurve);
-    chosen->pitchIncrement = computePitchIncrement(*activeSample, midiNote, params);
+    chosen->pitchIncrement = computePitchIncrement(*zone.sample, midiNote, zone.rootNote, zone.tuneSemitones);
 
     juce::ADSR::Parameters adsrParams;
     adsrParams.attack  = std::max(0.0005f, params.attack);
@@ -180,7 +192,6 @@ void SamplerEngine::startVoice(int midiNote,
     chosen->adsr.reset();
     chosen->adsr.noteOn();
 
-    // Prepare per-voice SVF filter cleanly without ringing from prior notes
     const float maxCutoff = static_cast<float>(std::min(20000.0, hostSampleRate * 0.45));
     const float safeCutoff = std::clamp(params.filterCutoff, 20.0f, maxCutoff);
     const float safeReso = std::clamp(params.filterResonance, 0.5f, 10.0f);
@@ -251,15 +262,26 @@ void SamplerEngine::allNotesOff(bool allowTailOff) noexcept
 
 void SamplerEngine::handleMidiMessage(const juce::MidiMessage& msg,
                                       const SamplerParamsSnapshot& params,
-                                      const SampleBufferPtr& activeSample) noexcept
+                                      const SampleZone* zonesData,
+                                      size_t numZones) noexcept
 {
     if (msg.isNoteOn())
     {
         const float vel = msg.getFloatVelocity();
         if (vel <= 0.0f)
+        {
             stopVoice(msg.getNoteNumber());
-        else
-            startVoice(msg.getNoteNumber(), vel, params, activeSample);
+        }
+        else if (zonesData != nullptr && numZones > 0)
+        {
+            const int note = msg.getNoteNumber();
+            for (size_t z = 0; z < numZones; ++z)
+            {
+                const auto& zone = zonesData[z];
+                if (zone.hasValidSample() && zone.containsNote(note))
+                    startVoiceForZone(note, vel, params, zone);
+            }
+        }
     }
     else if (msg.isNoteOff())
     {
@@ -292,7 +314,9 @@ void SamplerEngine::handleMidiMessage(const juce::MidiMessage& msg,
 void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
                                    int startSample,
                                    int numSamples,
-                                   const SamplerParamsSnapshot& params) noexcept
+                                   const SamplerParamsSnapshot& params,
+                                   const SampleZone* zonesData,
+                                   size_t numZones) noexcept
 {
     if (numSamples <= 0)
         return;
@@ -313,7 +337,6 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
     smoothedCutoff.setTargetValue(targetCutoff);
     smoothedResonance.setTargetValue(targetReso);
 
-    // Advance filter smoothers once per sub-block (skip-based per-voice update uses block endpoint cleanly)
     const float cutoffForBlock = smoothedCutoff.skip(numSamples);
     const float resoForBlock = smoothedResonance.skip(numSamples);
     const bool filterActive = (params.filterMode != FilterMode::Off);
@@ -329,19 +352,39 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
             continue;
         }
 
+        // Refresh live editable zone settings if the zone still exists in zonesData
+        if (zonesData != nullptr)
+        {
+            for (size_t z = 0; z < numZones; ++z)
+            {
+                if (zonesData[z].id == voice.zoneId)
+                {
+                    voice.rootNote       = zonesData[z].rootNote;
+                    voice.tuneSemitones  = zonesData[z].tuneSemitones;
+                    voice.sampleIn       = zonesData[z].sampleIn;
+                    voice.sampleOut      = zonesData[z].sampleOut;
+                    voice.loopEnabled    = zonesData[z].loopEnabled;
+                    voice.loopCrossfade  = zonesData[z].loopCrossfade;
+                    voice.reverse        = zonesData[z].reverse;
+                    voice.zoneGainLinear = juce::Decibels::decibelsToGain(zonesData[z].gainDb, -100.0f);
+                    break;
+                }
+            }
+        }
+
         const auto& sampleData = *voice.sample;
         const int sampleLength = sampleData.getNumSamples();
         const int sampleChannels = sampleData.getNumChannels();
 
         const auto [regionStart, regionEnd] = computeSampleBounds(
-            sampleLength, params.sampleIn, params.sampleOut);
+            sampleLength, voice.sampleIn, voice.sampleOut);
         const double dStart = static_cast<double>(regionStart);
         const double dEnd = static_cast<double>(regionEnd);
         const double dLast = static_cast<double>(std::max(regionStart, regionEnd - 1));
         const double regionLen = std::max(1.0, dEnd - dStart);
 
         voice.adsr.setParameters(adsrParams);
-        voice.pitchIncrement = computePitchIncrement(sampleData, voice.midiNote, params);
+        voice.pitchIncrement = computePitchIncrement(sampleData, voice.midiNote, voice.rootNote, voice.tuneSemitones);
         voice.velocityGain = computeVelocityGain(voice.rawVelocity, params.velSensitivity, params.velCurve);
 
         if (filterActive)
@@ -368,14 +411,12 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
         float* outL = outputBuffer.getWritePointer(0, startSample);
         float* outR = (numOutChannels > 1) ? outputBuffer.getWritePointer(1, startSample) : nullptr;
 
-        // Loop crossfade length (clamped to <= 45% of region length so head & tail never overlap)
-        const double xfadeLen = (params.loopEnabled && regionLen >= 4.0)
-            ? std::clamp(static_cast<double>(params.loopCrossfade) * regionLen, 0.0, regionLen * 0.45)
+        const double xfadeLen = (voice.loopEnabled && regionLen >= 4.0)
+            ? std::clamp(static_cast<double>(voice.loopCrossfade) * regionLen, 0.0, regionLen * 0.45)
             : 0.0;
 
-        // Non-looping edge micro-fade (~1.5 ms output time) to avoid clicks on trimmed boundaries
         const double maxEdgeFade = regionLen * 0.25;
-        const double edgeFadeSamples = (!params.loopEnabled)
+        const double edgeFadeSamples = (!voice.loopEnabled)
             ? std::min(maxEdgeFade, hostSampleRate * 0.0015 * voice.pitchIncrement)
             : 0.0;
 
@@ -387,12 +428,11 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
                 break;
             }
 
-            // Boundary handling (Loop vs One-Shot, Forward vs Reverse)
-            if (!params.reverse)
+            if (!voice.reverse)
             {
                 if (voice.sourcePosition >= dEnd)
                 {
-                    if (params.loopEnabled)
+                    if (voice.loopEnabled)
                     {
                         const double overshoot = voice.sourcePosition - dEnd;
                         const double loopSpan = std::max(1.0, regionLen - xfadeLen);
@@ -413,7 +453,7 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
             {
                 if (voice.sourcePosition < dStart)
                 {
-                    if (params.loopEnabled)
+                    if (voice.loopEnabled)
                     {
                         const double undershoot = dStart - voice.sourcePosition;
                         const double loopSpan = std::max(1.0, regionLen - xfadeLen);
@@ -433,15 +473,14 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
                 }
             }
 
-            // Read interpolated sample (with seamless equal-power crossfade inside loop seam)
             float sampleL = interpolateCatmullRom(srcL, sampleLength, voice.sourcePosition);
             float sampleR = (sampleChannels > 1)
                 ? interpolateCatmullRom(srcR, sampleLength, voice.sourcePosition)
                 : sampleL;
 
-            if (params.loopEnabled && xfadeLen > 1.0)
+            if (voice.loopEnabled && xfadeLen > 1.0)
             {
-                if (!params.reverse)
+                if (!voice.reverse)
                 {
                     const double fadeStart = dEnd - xfadeLen;
                     if (voice.sourcePosition >= fadeStart)
@@ -483,7 +522,6 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
                 }
             }
 
-            // Apply per-voice filter before amplitude envelope
             if (filterActive)
             {
                 sampleL = voice.svfFilter.processSample(0, sampleL);
@@ -493,30 +531,32 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
             const float env = voice.adsr.getNextSample();
 
             float edgeFade = 1.0f;
-            if (!params.loopEnabled && edgeFadeSamples > 1.0)
+            if (!voice.loopEnabled && edgeFadeSamples > 1.0)
             {
-                const double remaining = params.reverse
+                const double remaining = voice.reverse
                     ? (voice.sourcePosition - dStart)
                     : (dEnd - voice.sourcePosition);
                 if (remaining < edgeFadeSamples)
                     edgeFade = std::clamp(static_cast<float>(remaining / edgeFadeSamples), 0.0f, 1.0f);
             }
 
-            const float gain = env * voice.velocityGain * edgeFade;
+            const float gain = env * voice.velocityGain * voice.zoneGainLinear * edgeFade;
 
             outL[i] += sampleL * gain;
             if (outR != nullptr)
                 outR[i] += sampleR * gain;
 
-            voice.sourcePosition += params.reverse ? -voice.pitchIncrement : voice.pitchIncrement;
+            voice.sourcePosition += voice.reverse ? -voice.pitchIncrement : voice.pitchIncrement;
         }
     }
 }
 
-void SamplerEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
-                                 const juce::MidiBuffer& midiMessages,
-                                 const SamplerParamsSnapshot& params,
-                                 const SampleBufferPtr& activeSample) noexcept
+void SamplerEngine::processBlockInternal(juce::AudioBuffer<float>& outputBuffer,
+                                         const juce::MidiBuffer& midiMessages,
+                                         const SamplerParamsSnapshot& params,
+                                         const SampleZone* zonesData,
+                                         size_t numZones,
+                                         int selectedZoneId) noexcept
 {
     const int numSamples = outputBuffer.getNumSamples();
     const int numChannels = outputBuffer.getNumChannels();
@@ -526,26 +566,24 @@ void SamplerEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     if (numSamples <= 0 || numChannels <= 0)
         return;
 
-    // Sample-accurate MIDI dispatch & sub-block rendering
     int currentSamplePos = 0;
     for (const auto metadata : midiMessages)
     {
         const int eventPos = std::clamp(metadata.samplePosition, 0, numSamples);
         if (eventPos > currentSamplePos)
         {
-            renderSubBlock(outputBuffer, currentSamplePos, eventPos - currentSamplePos, params);
+            renderSubBlock(outputBuffer, currentSamplePos, eventPos - currentSamplePos, params, zonesData, numZones);
             currentSamplePos = eventPos;
         }
 
-        handleMidiMessage(metadata.getMessage(), params, activeSample);
+        handleMidiMessage(metadata.getMessage(), params, zonesData, numZones);
     }
 
     if (currentSamplePos < numSamples)
     {
-        renderSubBlock(outputBuffer, currentSamplePos, numSamples - currentSamplePos, params);
+        renderSubBlock(outputBuffer, currentSamplePos, numSamples - currentSamplePos, params, zonesData, numZones);
     }
 
-    // Apply smoothed master output gain
     const float targetGain = juce::Decibels::decibelsToGain(params.outputGainDb, -100.0f);
     smoothedOutputGain.setTargetValue(targetGain);
 
@@ -564,24 +602,24 @@ void SamplerEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         outputBuffer.applyGain(g);
     }
 
-    // Update UI telemetry (playhead from newest active voice, active voice count, output peaks)
     int runningVoices = 0;
-    const Voice* newestVoice = nullptr;
+    const Voice* trackedVoice = nullptr;
     for (const auto& v : voices)
     {
         if (v.active && v.sample && v.sample->isValid())
         {
             ++runningVoices;
-            if (newestVoice == nullptr || v.triggerOrder > newestVoice->triggerOrder)
-                newestVoice = &v;
+            const bool matchesZone = (selectedZoneId <= 0 || v.zoneId == selectedZoneId);
+            if (matchesZone && (trackedVoice == nullptr || v.triggerOrder > trackedVoice->triggerOrder))
+                trackedVoice = &v;
         }
     }
 
     activeVoiceCount.store(runningVoices, std::memory_order_relaxed);
-    if (newestVoice != nullptr)
+    if (trackedVoice != nullptr)
     {
         const float normPos = static_cast<float>(
-            newestVoice->sourcePosition / static_cast<double>(newestVoice->sample->getNumSamples()));
+            trackedVoice->sourcePosition / static_cast<double>(trackedVoice->sample->getNumSamples()));
         playheadNormalized.store(std::clamp(normPos, 0.0f, 1.0f), std::memory_order_relaxed);
     }
     else
@@ -593,6 +631,39 @@ void SamplerEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     const float pR = (numChannels > 1) ? outputBuffer.getMagnitude(1, 0, numSamples) : pL;
     peakLevelLeft.store(pL, std::memory_order_relaxed);
     peakLevelRight.store(pR, std::memory_order_relaxed);
+}
+
+void SamplerEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
+                                 const juce::MidiBuffer& midiMessages,
+                                 const SamplerParamsSnapshot& params,
+                                 const ZoneListPtr& zones,
+                                 int selectedZoneId) noexcept
+{
+    const SampleZone* data = (zones != nullptr && !zones->empty()) ? zones->data() : nullptr;
+    const size_t count = (zones != nullptr) ? zones->size() : 0;
+    processBlockInternal(outputBuffer, midiMessages, params, data, count, selectedZoneId);
+}
+
+void SamplerEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
+                                 const juce::MidiBuffer& midiMessages,
+                                 const SamplerParamsSnapshot& params,
+                                 const SampleBufferPtr& activeSample) noexcept
+{
+    SampleZone singleZone;
+    singleZone.id            = 1;
+    singleZone.sample        = activeSample;
+    singleZone.lowNote       = 0;
+    singleZone.highNote      = 127;
+    singleZone.rootNote      = params.rootNote;
+    singleZone.sampleIn      = params.sampleIn;
+    singleZone.sampleOut     = params.sampleOut;
+    singleZone.loopEnabled   = params.loopEnabled;
+    singleZone.loopCrossfade = params.loopCrossfade;
+    singleZone.reverse       = params.reverse;
+    singleZone.tuneSemitones = params.tuneSemitones;
+    singleZone.gainDb        = 0.0f;
+
+    processBlockInternal(outputBuffer, midiMessages, params, &singleZone, activeSample ? 1 : 0, 1);
 }
 
 } // namespace chroma

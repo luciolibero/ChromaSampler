@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "UI/EnvelopePreview.h"
 #include "UI/FilterPreview.h"
+#include "UI/KeyzoneBar.h"
 #include "UI/SamplerLookAndFeel.h"
 #include "UI/VelocityCurveDisplay.h"
 #include "UI/WaveformDisplay.h"
@@ -68,6 +69,18 @@ private:
     LabeledKnob outputGainKnob;
     StereoPeakMeter peakMeter;
 
+    // Multi-Zone toolbar
+    juce::Label zoneLabel { {}, "ZONE" };
+    juce::ComboBox zoneSelectorBox;
+    juce::TextButton addZoneButton { "+ Add Zone" };
+    juce::TextButton removeZoneButton { "Del" };
+    juce::Label lowNoteLabel { {}, "LOW" };
+    juce::ComboBox lowNoteBox;
+    juce::Label highNoteLabel { {}, "HIGH" };
+    juce::ComboBox highNoteBox;
+    juce::Label zoneVolLabel { {}, "Z-VOL" };
+    juce::Slider zoneVolSlider;
+
     // Waveform display (with zoom/pan/minimap)
     chroma::WaveformDisplay waveformDisplay;
 
@@ -100,17 +113,20 @@ private:
     LabeledKnob velSensitivityKnob;
     LabeledKnob velCurveKnob;
 
-    // Playable mini MIDI keyboard
+    // Visual keyzone bar + playable mini MIDI keyboard
+    chroma::KeyzoneBar keyzoneBar;
     juce::MidiKeyboardComponent midiKeyboard;
 
     // Layout rects cached for painting card backgrounds
     juce::Rectangle<int> headerBounds;
+    juce::Rectangle<int> zoneBarBounds;
     juce::Rectangle<int> regionCardBounds;
     juce::Rectangle<int> adsrCardBounds;
     juce::Rectangle<int> filterCardBounds;
     juce::Rectangle<int> velocityCardBounds;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
+    bool isUpdatingZoneUi = false;
     uint32_t lastObservedSampleCounter = 0;
     uint32_t lastObservedVelCounter = 0;
     float lastObservedIn = -1.0f;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/SampleBufferData.h"
+#include "DSP/SampleZone.h"
 #include "DSP/SamplerEngine.h"
 #include "DSP/SamplerParameters.h"
 
@@ -9,9 +10,12 @@
 #include <atomic>
 #include <vector>
 
-class ChromaSamplerAudioProcessor : public juce::AudioProcessor
+class ChromaSamplerAudioProcessor : public juce::AudioProcessor,
+                                    private juce::AudioProcessorValueTreeState::Listener
 {
 public:
+    static constexpr int kMaxZones = 16;
+
     ChromaSamplerAudioProcessor();
     ~ChromaSamplerAudioProcessor() override;
 
@@ -41,7 +45,7 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    // Programs (unused, single-program modern plugin)
+    // Programs
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -52,18 +56,36 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // Sample loading API (call from message thread)
+    // Multi-zone management API (call from message thread)
+    int addZone();
+    bool removeZone(int index);
+    void selectZone(int index);
+    int getSelectedZoneIndex() const noexcept { return selectedZoneIndex.load(std::memory_order_acquire); }
+    int getSelectedZoneId() const noexcept { return selectedZoneId.load(std::memory_order_acquire); }
+    void setZoneRange(int index, int lowNote, int highNote);
+    void setZoneGainDb(int index, float gainDb);
+
+    bool loadSampleForZone(int index,
+                           const juce::File& file,
+                           juce::String& errorMessage,
+                           bool resetRegionToFull = true);
+    void setZoneSampleData(int index, chroma::SampleBufferPtr newSample);
+
+    chroma::ZoneListPtr getZonesSnapshot() const;
+
+    // Convenience API operating on the currently selected zone
     bool loadSampleFromFile(const juce::File& file,
                             juce::String& errorMessage,
                             bool resetRegionToFull = true);
     void setSampleData(chroma::SampleBufferPtr newSample);
     void clearSample();
     chroma::SampleBufferPtr getCurrentSample() const;
+
     uint32_t getSampleChangeCounter() const noexcept { return sampleChangeCounter.load(std::memory_order_acquire); }
 
     /**
-     * Frees any previously replaced sample buffers that are no longer referenced
-     * by active audio voices. Safe to call periodically on the message thread.
+     * Frees previously replaced sample buffers and zone maps that are no longer
+     * referenced by active audio voices. Safe to call periodically on the message thread.
      */
     void garbageCollectRetiredSamples();
 
@@ -79,14 +101,25 @@ public:
     chroma::SamplerParamsSnapshot readCurrentParameters() const noexcept;
 
 private:
+    void parameterChanged(const juce::String& parameterID, float newValue) override;
+    void publishZonesSnapshot();
+    void syncSelectedZoneToApvts();
+
     juce::AudioProcessorValueTreeState apvts;
     chroma::SamplerEngine engine;
     juce::AudioFormatManager formatManager;
     juce::MidiKeyboardState keyboardState;
 
-    // Thread-safe sample swapping without audio-thread deallocation
-    mutable juce::SpinLock sampleLock;
-    chroma::SampleBufferPtr activeSample;
+    // Message-thread authoritative zone list + real-time immutable snapshot
+    chroma::ZoneList editableZones;
+    int nextZoneId = 2;
+    std::atomic<int> selectedZoneIndex { 0 };
+    std::atomic<int> selectedZoneId { 1 };
+    std::atomic<bool> isSyncingZoneToApvts { false };
+
+    mutable juce::SpinLock zonesLock;
+    chroma::ZoneListPtr activeZones;
+    std::vector<chroma::ZoneListPtr> retiredZoneMaps;
     std::vector<chroma::SampleBufferPtr> retiredSamples;
     std::atomic<uint32_t> sampleChangeCounter { 0 };
 

@@ -40,6 +40,7 @@ endif()
 # Shared DSP static library so both the plugin and headless unit tests link cleanly
 add_library(ChromaSamplerDSP STATIC
     Source/DSP/SampleBufferData.h
+    Source/DSP/SampleZone.h
     Source/DSP/SamplerParameters.h
     Source/DSP/SamplerEngine.h
     Source/DSP/SamplerEngine.cpp
@@ -90,6 +91,7 @@ target_sources(ChromaSampler PRIVATE
     Source/UI/SamplerLookAndFeel.h
     Source/UI/WaveformDisplay.h
     Source/UI/WaveformDisplay.cpp
+    Source/UI/KeyzoneBar.h
     Source/UI/EnvelopePreview.h
     Source/UI/FilterPreview.h
     Source/UI/VelocityCurveDisplay.h
@@ -130,6 +132,7 @@ if(CHROMA_BUILD_TESTS)
         Source/UI/SamplerLookAndFeel.h
         Source/UI/WaveformDisplay.h
         Source/UI/WaveformDisplay.cpp
+        Source/UI/KeyzoneBar.h
         Source/UI/EnvelopePreview.h
         Source/UI/FilterPreview.h
         Source/UI/VelocityCurveDisplay.h

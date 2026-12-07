@@ -4,7 +4,11 @@ Plugin campionatore cromatico polifonico sviluppato in **C++20** con **JUCE 8** 
 
 ## Funzionalità principali
 
+- **Multi-Zone Key Mapping (Split & Layer fino a 16 zone)**:
+  - Carica più campioni audio in zone separate, ciascuna con il proprio intervallo di note **`LOW – HIGH`**, **`Root Note`**, **`Tune`**, **`Volume`**, **`In/Out`**, **`Loop + Crossfade`** e **`Reverse`**.
+  - Barra **Keyzone interattiva** sopra la tastiera MIDI con colori distinti per zona e bordi sinistro/destro trascinabili per impostare gli intervalli a vista (supporta sia tastiera divisa in split sia layer sovrapposti).
 - **Caricamento campioni audio**: supporta **WAV, AIFF, FLAC, MP3 e OGG** tramite drag & drop diretto sulla forma d'onda oppure tramite pulsante **Load Sample**.
+- **Versione Standalone Web offline**: `StandaloneWeb/ChromaSampler-standalone.html` (Web Audio + Web MIDI, zero installazione).
 - **Editing In / Out interattivo con Zoom e Scroll**:
   - Forma d'onda ad alta risoluzione con **zoom fino a 64x** (rotella mouse ancorata al cursore, pulsanti `+ / - / Fit`, doppio click per reset) e **pan/scroll** (trascinamento, `Shift + Wheel` o minimap scrollbar inferiore).
   - Maniglie **IN** e **OUT** trascinabili direttamente sulla forma d'onda (`Shift + Drag` per regolazione fine) e sincronizzate con le manopole DAW.

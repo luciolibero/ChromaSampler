@@ -87,6 +87,9 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     : AudioProcessorEditor(&p),
       audioProcessor(p),
       waveformDisplay(p.getAPVTS(), [this](const juce::File& file) { handleSampleFileSelected(file); }),
+      keyzoneBar(
+          [this](int zoneIdx) { audioProcessor.selectZone(zoneIdx); refreshSampleDisplay(); },
+          [this](int zoneIdx, int lo, int hi) { audioProcessor.setZoneRange(zoneIdx, lo, hi); refreshSampleDisplay(); }),
       midiKeyboard(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel(&lookAndFeel);
@@ -112,8 +115,13 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(rootNoteLabel);
 
     for (int note = 0; note <= 127; ++note)
-        rootNoteBox.addItem(chroma::formatMidiNoteName(note), note + 1);
-    rootNoteBox.setTooltip("Reference MIDI note for original sample pitch");
+    {
+        const auto name = chroma::formatMidiNoteName(note);
+        rootNoteBox.addItem(name, note + 1);
+        lowNoteBox.addItem(name + " (" + juce::String(note) + ")", note + 1);
+        highNoteBox.addItem(name + " (" + juce::String(note) + ")", note + 1);
+    }
+    rootNoteBox.setTooltip("Reference MIDI note for original pitch of the selected zone");
     addAndMakeVisible(rootNoteBox);
 
     rootNoteAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
@@ -124,6 +132,85 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(tuneKnob);
     addAndMakeVisible(outputGainKnob);
     addAndMakeVisible(peakMeter);
+
+    // Multi-Zone toolbar
+    auto styleMiniLabel = [](juce::Label& l)
+    {
+        l.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        l.setColour(juce::Label::textColourId, chroma::Theme::textSecondary);
+        l.setJustificationType(juce::Justification::centredRight);
+    };
+    styleMiniLabel(zoneLabel);
+    styleMiniLabel(lowNoteLabel);
+    styleMiniLabel(highNoteLabel);
+    styleMiniLabel(zoneVolLabel);
+    addAndMakeVisible(zoneLabel);
+    addAndMakeVisible(lowNoteLabel);
+    addAndMakeVisible(highNoteLabel);
+    addAndMakeVisible(zoneVolLabel);
+
+    zoneSelectorBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        const int idx = zoneSelectorBox.getSelectedItemIndex();
+        if (idx >= 0)
+        {
+            audioProcessor.selectZone(idx);
+            refreshSampleDisplay();
+        }
+    };
+    addAndMakeVisible(zoneSelectorBox);
+
+    addZoneButton.setTooltip("Add a new sample keyzone with its own note range");
+    addZoneButton.onClick = [this]
+    {
+        audioProcessor.addZone();
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(addZoneButton);
+
+    removeZoneButton.setTooltip("Remove currently selected zone");
+    removeZoneButton.onClick = [this]
+    {
+        audioProcessor.removeZone(audioProcessor.getSelectedZoneIndex());
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(removeZoneButton);
+
+    lowNoteBox.setTooltip("Lowest MIDI note that triggers the selected zone");
+    lowNoteBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        const int lo = lowNoteBox.getSelectedId() - 1;
+        const int hi = std::max(lo, highNoteBox.getSelectedId() - 1);
+        audioProcessor.setZoneRange(audioProcessor.getSelectedZoneIndex(), lo, hi);
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(lowNoteBox);
+
+    highNoteBox.setTooltip("Highest MIDI note that triggers the selected zone");
+    highNoteBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        const int hi = highNoteBox.getSelectedId() - 1;
+        const int lo = std::min(hi, lowNoteBox.getSelectedId() - 1);
+        audioProcessor.setZoneRange(audioProcessor.getSelectedZoneIndex(), lo, hi);
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(highNoteBox);
+
+    zoneVolSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    zoneVolSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 18);
+    zoneVolSlider.setRange(-24.0, 12.0, 0.1);
+    zoneVolSlider.setTextValueSuffix(" dB");
+    zoneVolSlider.setDoubleClickReturnValue(true, 0.0);
+    zoneVolSlider.onValueChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        audioProcessor.setZoneGainDb(audioProcessor.getSelectedZoneIndex(),
+                                     static_cast<float>(zoneVolSlider.getValue()));
+    };
+    addAndMakeVisible(zoneVolSlider);
 
     // Waveform display
     addAndMakeVisible(waveformDisplay);
@@ -163,7 +250,6 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     };
     addAndMakeVisible(resetRegionButton);
 
-    // Keep IN <= OUT - 0.002 when dragging knobs
     sampleInKnob.slider.onValueChange = [this]
     {
         const double outVal = sampleOutKnob.slider.getValue();
@@ -211,10 +297,13 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(velSensitivityKnob);
     addAndMakeVisible(velCurveKnob);
 
-    // Built-in MIDI keyboard
+    // Keyzone visual bar + MIDI keyboard
+    keyzoneBar.setDisplayRange(36, 96);
+    addAndMakeVisible(keyzoneBar);
+
     midiKeyboard.setAvailableRange(36, 96);
-    midiKeyboard.setLowestVisibleKey(48);
-    midiKeyboard.setKeyWidth(20.0f);
+    midiKeyboard.setLowestVisibleKey(36);
+    midiKeyboard.setKeyWidth(18.0f);
     midiKeyboard.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xffdce2ec));
     midiKeyboard.setColour(juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour(0xff1b2029));
     midiKeyboard.setColour(juce::MidiKeyboardComponent::keySeparatorLineColourId, chroma::Theme::panelBorder);
@@ -225,8 +314,8 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     refreshSampleDisplay();
 
     setResizable(true, true);
-    setResizeLimits(880, 540, 1500, 900);
-    setSize(1060, 620);
+    setResizeLimits(920, 600, 1540, 940);
+    setSize(1080, 680);
 
     startTimerHz(30);
 }
@@ -240,7 +329,7 @@ ChromaSamplerAudioProcessorEditor::~ChromaSamplerAudioProcessorEditor()
 void ChromaSamplerAudioProcessorEditor::openSampleChooser()
 {
     fileChooser = std::make_unique<juce::FileChooser>(
-        "Select an audio sample to load...",
+        "Select an audio sample for the selected zone...",
         juce::File::getSpecialLocation(juce::File::userHomeDirectory),
         audioProcessor.getSupportedAudioWildcard());
 
@@ -270,27 +359,52 @@ void ChromaSamplerAudioProcessorEditor::handleSampleFileSelected(const juce::Fil
 void ChromaSamplerAudioProcessorEditor::refreshSampleDisplay()
 {
     lastObservedSampleCounter = audioProcessor.getSampleChangeCounter();
-    auto sample = audioProcessor.getCurrentSample();
-    waveformDisplay.setSample(sample);
+    auto zones = audioProcessor.getZonesSnapshot();
+    const int selIdx = audioProcessor.getSelectedZoneIndex();
 
-    if (sample && sample->isValid())
-        fileInfoLabel.setText(sample->displayName, juce::dontSendNotification);
-    else
-        fileInfoLabel.setText("No sample loaded", juce::dontSendNotification);
+    isUpdatingZoneUi = true;
+    zoneSelectorBox.clear(juce::dontSendNotification);
+    if (zones)
+    {
+        for (size_t i = 0; i < zones->size(); ++i)
+        {
+            const auto& z = (*zones)[i];
+            const juce::String label = "Z" + juce::String(i + 1) + ": " + z.name
+                + " [" + chroma::formatMidiNoteName(z.lowNote) + " - " + chroma::formatMidiNoteName(z.highNote) + "]";
+            zoneSelectorBox.addItem(label, static_cast<int>(i) + 1);
+        }
+
+        if (selIdx >= 0 && selIdx < static_cast<int>(zones->size()))
+        {
+            const auto& z = (*zones)[static_cast<size_t>(selIdx)];
+            zoneSelectorBox.setSelectedId(selIdx + 1, juce::dontSendNotification);
+            lowNoteBox.setSelectedId(z.lowNote + 1, juce::dontSendNotification);
+            highNoteBox.setSelectedId(z.highNote + 1, juce::dontSendNotification);
+            zoneVolSlider.setValue(z.gainDb, juce::dontSendNotification);
+
+            waveformDisplay.setSample(z.sample);
+            if (z.sample && z.sample->isValid())
+                fileInfoLabel.setText("Z" + juce::String(selIdx + 1) + " • " + z.sample->displayName, juce::dontSendNotification);
+            else
+                fileInfoLabel.setText("Z" + juce::String(selIdx + 1) + " • No sample loaded", juce::dontSendNotification);
+        }
+
+        removeZoneButton.setEnabled(zones->size() > 1);
+        addZoneButton.setEnabled(static_cast<int>(zones->size()) < ChromaSamplerAudioProcessor::kMaxZones);
+    }
+    keyzoneBar.setZones(zones, selIdx);
+    isUpdatingZoneUi = false;
 }
 
 void ChromaSamplerAudioProcessorEditor::timerCallback()
 {
-    // Sync sample if loaded asynchronously or via DAW state restore
     if (audioProcessor.getSampleChangeCounter() != lastObservedSampleCounter)
         refreshSampleDisplay();
 
-    // Update live playhead and stereo peak meter
     const auto& eng = audioProcessor.getEngine();
     waveformDisplay.setPlayheadNormalized(eng.getPlayheadNormalized());
     peakMeter.setLevels(eng.getPeakLevelLeft(), eng.getPeakLevelRight());
 
-    // Update waveform if IN/OUT/Loop/Crossfade/Reverse changed
     const auto params = audioProcessor.readCurrentParameters();
     if (std::abs(params.sampleIn - lastObservedIn) > 0.0002f
         || std::abs(params.sampleOut - lastObservedOut) > 0.0002f
@@ -307,7 +421,6 @@ void ChromaSamplerAudioProcessorEditor::timerCallback()
         waveformDisplay.repaint();
     }
 
-    // Update ADSR, Filter, and Velocity visualizers
     envelopePreview.setParameters(params.attack, params.decay, params.sustain, params.release);
     filterPreview.setParameters(params.filterMode, params.filterCutoff, params.filterResonance);
     velocityCurveDisplay.setParameters(params.velSensitivity, params.velCurve);
@@ -327,7 +440,6 @@ void ChromaSamplerAudioProcessorEditor::timerCallback()
         velocityCurveDisplay.decayHitAnimation();
     }
 
-    // Periodically clean up retired sample buffers on the message thread
     if (++gcTickCounter >= 30)
     {
         gcTickCounter = 0;
@@ -339,20 +451,21 @@ void ChromaSamplerAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(chroma::Theme::background);
 
-    // Header bar backdrop
-    g.setColour(chroma::Theme::panel);
-    g.fillRoundedRectangle(headerBounds.toFloat(), 8.0f);
-    g.setColour(chroma::Theme::panelBorder);
-    g.drawRoundedRectangle(headerBounds.toFloat().reduced(0.5f), 8.0f, 1.0f);
+    // Header & Zone bar backdrops
+    for (const auto& box : { headerBounds, zoneBarBounds })
+    {
+        g.setColour(chroma::Theme::panel);
+        g.fillRoundedRectangle(box.toFloat(), 8.0f);
+        g.setColour(chroma::Theme::panelBorder);
+        g.drawRoundedRectangle(box.toFloat().reduced(0.5f), 8.0f, 1.0f);
+    }
 
-    // Draw section cards
     auto drawCard = [&](const juce::Rectangle<int>& card, const juce::String& title, juce::Colour accent)
     {
         const auto rf = card.toFloat();
         g.setColour(chroma::Theme::panel);
         g.fillRoundedRectangle(rf, 8.0f);
 
-        // Top accent bar
         g.setColour(accent);
         g.fillRoundedRectangle(rf.getX() + 10.0f, rf.getY() + 8.0f, 3.0f, 14.0f, 1.5f);
 
@@ -373,50 +486,77 @@ void ChromaSamplerAudioProcessorEditor::paint(juce::Graphics& g)
 
 void ChromaSamplerAudioProcessorEditor::resized()
 {
-    constexpr int pad = 10;
-    auto area = getLocalBounds().reduced(pad);
+    constexpr int pad = 8;
+    auto area = getLocalBounds().reduced(10);
 
     // 1. Header bar
-    headerBounds = area.removeFromTop(60);
+    headerBounds = area.removeFromTop(58);
     {
-        auto h = headerBounds.reduced(10, 5);
+        auto h = headerBounds.reduced(10, 4);
 
-        auto titleCol = h.removeFromLeft(250);
+        auto titleCol = h.removeFromLeft(240);
         titleLabel.setBounds(titleCol.removeFromTop(24));
         fileInfoLabel.setBounds(titleCol);
 
         peakMeter.setBounds(h.removeFromRight(18).reduced(0, 4));
         h.removeFromRight(8);
-        outputGainKnob.setBounds(h.removeFromRight(64));
+        outputGainKnob.setBounds(h.removeFromRight(62));
         h.removeFromRight(4);
-        tuneKnob.setBounds(h.removeFromRight(64));
-        h.removeFromRight(12);
-
-        auto rootCol = h.removeFromRight(118);
-        rootNoteLabel.setBounds(rootCol.removeFromLeft(40));
-        rootNoteBox.setBounds(rootCol.reduced(4, 10));
+        tuneKnob.setBounds(h.removeFromRight(62));
         h.removeFromRight(10);
 
-        loadButton.setBounds(h.removeFromRight(112).reduced(0, 10));
+        auto rootCol = h.removeFromRight(116);
+        rootNoteLabel.setBounds(rootCol.removeFromLeft(38));
+        rootNoteBox.setBounds(rootCol.reduced(4, 9));
+        h.removeFromRight(10);
+
+        loadButton.setBounds(h.removeFromRight(110).reduced(0, 9));
     }
 
     area.removeFromTop(pad);
 
-    // 4. Reserve bottom MIDI keyboard
-    auto keyboardArea = area.removeFromBottom(62);
+    // 2. Multi-Zone Toolbar
+    zoneBarBounds = area.removeFromTop(36);
+    {
+        auto z = zoneBarBounds.reduced(8, 5);
+        zoneLabel.setBounds(z.removeFromLeft(38));
+        z.removeFromLeft(4);
+        zoneSelectorBox.setBounds(z.removeFromLeft(240));
+        z.removeFromLeft(6);
+        addZoneButton.setBounds(z.removeFromLeft(88));
+        z.removeFromLeft(4);
+        removeZoneButton.setBounds(z.removeFromLeft(42));
+
+        // Right-aligned range & zone volume controls
+        zoneVolSlider.setBounds(z.removeFromRight(130));
+        zoneVolLabel.setBounds(z.removeFromRight(44));
+        z.removeFromRight(8);
+        highNoteBox.setBounds(z.removeFromRight(92));
+        highNoteLabel.setBounds(z.removeFromRight(36));
+        z.removeFromRight(8);
+        lowNoteBox.setBounds(z.removeFromRight(92));
+        lowNoteLabel.setBounds(z.removeFromRight(34));
+    }
+
+    area.removeFromTop(pad);
+
+    // 5. Reserve bottom MIDI keyboard + KeyzoneBar right above it
+    auto keyboardArea = area.removeFromBottom(58);
     midiKeyboard.setBounds(keyboardArea);
+    area.removeFromBottom(4);
+    keyzoneBar.setBounds(area.removeFromBottom(24));
     area.removeFromBottom(pad);
 
-    // 2. Waveform display (~46% of remaining height)
-    const int waveHeight = std::max(168, static_cast<int>(area.getHeight() * 0.46f));
+    // 3. Waveform display (~46% of remaining height)
+    const int waveHeight = std::max(160, static_cast<int>(area.getHeight() * 0.45f));
     waveformDisplay.setBounds(area.removeFromTop(waveHeight));
     area.removeFromTop(pad);
 
-    // 3. Bottom control deck: 4 balanced cards
+    // 4. Bottom control deck: 4 balanced cards
     const int totalW = area.getWidth() - pad * 3;
-    const int regionW   = static_cast<int>(totalW * 0.25f);
-    const int adsrW     = static_cast<int>(totalW * 0.31f);
-    const int filterW   = static_cast<int>(totalW * 0.22f);
+    const int regionW = static_cast<int>(totalW * 0.25f);
+    const int adsrW   = static_cast<int>(totalW * 0.31f);
+    const int filterW = static_cast<int>(totalW * 0.22f);
 
     regionCardBounds = area.removeFromLeft(regionW);
     area.removeFromLeft(pad);
@@ -437,7 +577,7 @@ void ChromaSamplerAudioProcessorEditor::resized()
         toggleRow.removeFromLeft(4);
         resetRegionButton.setBounds(toggleRow);
 
-        inner.removeFromTop(10);
+        inner.removeFromTop(8);
         const int knobW = inner.getWidth() / 3;
         sampleInKnob.setBounds(inner.removeFromLeft(knobW).reduced(2));
         sampleOutKnob.setBounds(inner.removeFromLeft(knobW).reduced(2));
@@ -447,9 +587,9 @@ void ChromaSamplerAudioProcessorEditor::resized()
     // Card 2: ADSR
     {
         auto inner = adsrCardBounds.reduced(8).withTrimmedTop(24);
-        const int previewH = std::max(46, static_cast<int>(inner.getHeight() * 0.36f));
+        const int previewH = std::max(44, static_cast<int>(inner.getHeight() * 0.36f));
         envelopePreview.setBounds(inner.removeFromTop(previewH));
-        inner.removeFromTop(8);
+        inner.removeFromTop(6);
 
         const int knobW = inner.getWidth() / 4;
         attackKnob.setBounds(inner.removeFromLeft(knobW).reduced(1));
@@ -460,13 +600,12 @@ void ChromaSamplerAudioProcessorEditor::resized()
 
     // Card 3: Filter
     {
-        // Place filter mode selector in the card's top-right header area
         filterModeBox.setBounds(filterCardBounds.getRight() - 102, filterCardBounds.getY() + 4, 94, 21);
 
         auto inner = filterCardBounds.reduced(8).withTrimmedTop(24);
-        const int previewH = std::max(46, static_cast<int>(inner.getHeight() * 0.36f));
+        const int previewH = std::max(44, static_cast<int>(inner.getHeight() * 0.36f));
         filterPreview.setBounds(inner.removeFromTop(previewH));
-        inner.removeFromTop(8);
+        inner.removeFromTop(6);
 
         const int knobW = inner.getWidth() / 2;
         filterCutoffKnob.setBounds(inner.removeFromLeft(knobW).reduced(2));
@@ -476,9 +615,9 @@ void ChromaSamplerAudioProcessorEditor::resized()
     // Card 4: Velocity
     {
         auto inner = velocityCardBounds.reduced(8).withTrimmedTop(24);
-        const int previewH = std::max(46, static_cast<int>(inner.getHeight() * 0.36f));
+        const int previewH = std::max(44, static_cast<int>(inner.getHeight() * 0.36f));
         velocityCurveDisplay.setBounds(inner.removeFromTop(previewH));
-        inner.removeFromTop(8);
+        inner.removeFromTop(6);
 
         const int knobW = inner.getWidth() / 2;
         velSensitivityKnob.setBounds(inner.removeFromLeft(knobW).reduced(2));
