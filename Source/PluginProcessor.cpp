@@ -62,6 +62,14 @@ ChromaSamplerAudioProcessor::ChromaSamplerAudioProcessor()
 
 ChromaSamplerAudioProcessor::~ChromaSamplerAudioProcessor()
 {
+    if (midiInputDevice != nullptr)
+    {
+        midiInputDevice->stop();
+        midiInputDevice.reset();
+    }
+    hasMidiOutputDevice.store(false, std::memory_order_release);
+    midiOutputDevice.reset();
+
     for (const char* id : { chroma::ParamIDs::sampleIn,
                             chroma::ParamIDs::sampleOut,
                             chroma::ParamIDs::loopEnabled,
@@ -119,13 +127,43 @@ chroma::SamplerParamsSnapshot ChromaSamplerAudioProcessor::readCurrentParameters
     return snapshot;
 }
 
+void ChromaSamplerAudioProcessor::enqueueMidiOutMessage(const juce::MidiMessage& msg) noexcept
+{
+    const int sz = msg.getRawDataSize();
+    if (sz <= 0 || sz > 3)
+        return;
+
+    const auto scope = midiOutFifo.write(1);
+    if (scope.blockSize1 > 0)
+    {
+        auto& slot = midiOutBuffer[static_cast<size_t>(scope.startIndex1)];
+        slot.size = sz;
+        const auto* raw = msg.getRawData();
+        for (int i = 0; i < sz; ++i)
+            slot.data[i] = raw[i];
+    }
+}
+
 void ChromaSamplerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                                                juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
 
-    // Merge events from the on-screen MIDI keyboard into the incoming DAW MIDI buffer
+    // Merge events from the on-screen MIDI keyboard & selected hardware MIDI IN
     keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
+
+    // Forward outgoing MIDI messages to the selected external MIDI device (lock-free FIFO)
+    if (hasMidiOutputDevice.load(std::memory_order_acquire) && !midiMessages.isEmpty())
+    {
+        const int targetCh = std::clamp(midiOutputChannel.load(std::memory_order_relaxed), 1, 16);
+        for (const auto metadata : midiMessages)
+        {
+            auto msg = metadata.getMessage();
+            if (msg.getChannel() > 0)
+                msg.setChannel(targetCh);
+            enqueueMidiOutMessage(msg);
+        }
+    }
 
     chroma::ZoneListPtr zonesForBlock;
     {
@@ -136,6 +174,12 @@ void ChromaSamplerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     const auto params = readCurrentParameters();
     engine.processBlock(buffer, midiMessages, params, zonesForBlock, selectedZoneId.load(std::memory_order_relaxed));
+}
+
+void ChromaSamplerAudioProcessor::handleIncomingMidiMessage(juce::MidiInput* /*source*/,
+                                                            const juce::MidiMessage& message)
+{
+    keyboardState.processNextMidiEvent(message);
 }
 
 void ChromaSamplerAudioProcessor::parameterChanged(const juce::String& parameterID, float newValue)
@@ -162,6 +206,18 @@ void ChromaSamplerAudioProcessor::parameterChanged(const juce::String& parameter
 
 void ChromaSamplerAudioProcessor::publishZonesSnapshot()
 {
+    size_t totalBytes = 0;
+    for (const auto& z : editableZones)
+    {
+        if (z.hasValidSample())
+        {
+            totalBytes += static_cast<size_t>(z.sample->getNumChannels())
+                        * static_cast<size_t>(z.sample->getNumSamples())
+                        * sizeof(float);
+        }
+    }
+    totalSampleMemoryBytes.store(totalBytes, std::memory_order_release);
+
     auto snapshot = std::make_shared<const chroma::ZoneList>(editableZones);
     chroma::ZoneListPtr previous;
     {
@@ -456,6 +512,94 @@ void ChromaSamplerAudioProcessor::garbageCollectRetiredSamples()
                        retiredSamples.end(),
                        [](const chroma::SampleBufferPtr& ptr) { return !ptr || ptr.use_count() == 1; }),
         retiredSamples.end());
+}
+
+size_t ChromaSamplerAudioProcessor::getTotalSampleMemoryBytes() const noexcept
+{
+    return totalSampleMemoryBytes.load(std::memory_order_acquire);
+}
+
+float ChromaSamplerAudioProcessor::getMemoryUsageRatio() const noexcept
+{
+    return static_cast<float>(getTotalSampleMemoryBytes()) / static_cast<float>(kMemoryBudgetBytes);
+}
+
+juce::Array<juce::MidiDeviceInfo> ChromaSamplerAudioProcessor::getAvailableMidiInputs() const
+{
+    return juce::MidiInput::getAvailableDevices();
+}
+
+juce::Array<juce::MidiDeviceInfo> ChromaSamplerAudioProcessor::getAvailableMidiOutputs() const
+{
+    return juce::MidiOutput::getAvailableDevices();
+}
+
+bool ChromaSamplerAudioProcessor::selectMidiInputDevice(const juce::String& deviceIdentifier)
+{
+    if (midiInputDevice != nullptr)
+    {
+        midiInputDevice->stop();
+        midiInputDevice.reset();
+    }
+    selectedMidiInputId.clear();
+
+    if (deviceIdentifier.isEmpty())
+        return true;
+
+    auto opened = juce::MidiInput::openDevice(deviceIdentifier, this);
+    if (opened == nullptr)
+        return false;
+
+    opened->start();
+    midiInputDevice = std::move(opened);
+    selectedMidiInputId = deviceIdentifier;
+    return true;
+}
+
+bool ChromaSamplerAudioProcessor::selectMidiOutputDevice(const juce::String& deviceIdentifier)
+{
+    hasMidiOutputDevice.store(false, std::memory_order_release);
+    midiOutputDevice.reset();
+    selectedMidiOutputId.clear();
+    midiOutFifo.reset();
+
+    if (deviceIdentifier.isEmpty())
+        return true;
+
+    auto opened = juce::MidiOutput::openDevice(deviceIdentifier);
+    if (opened == nullptr)
+        return false;
+
+    midiOutputDevice = std::move(opened);
+    selectedMidiOutputId = deviceIdentifier;
+    hasMidiOutputDevice.store(true, std::memory_order_release);
+    return true;
+}
+
+void ChromaSamplerAudioProcessor::setMidiOutputChannel(int channel1To16) noexcept
+{
+    midiOutputChannel.store(std::clamp(channel1To16, 1, 16), std::memory_order_relaxed);
+}
+
+void ChromaSamplerAudioProcessor::flushPendingMidiOutput()
+{
+    const int numReady = midiOutFifo.getNumReady();
+    if (numReady <= 0)
+        return;
+
+    const auto scope = midiOutFifo.read(numReady);
+    auto sendRange = [this](int start, int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& ev = midiOutBuffer[static_cast<size_t>(start + i)];
+            if (midiOutputDevice != nullptr && ev.size > 0 && ev.size <= 3)
+                midiOutputDevice->sendMessageNow(juce::MidiMessage(ev.data, ev.size));
+        }
+    };
+
+    if (scope.blockSize1 > 0) sendRange(scope.startIndex1, scope.blockSize1);
+    if (scope.blockSize2 > 0) sendRange(scope.startIndex2, scope.blockSize2);
 }
 
 juce::String ChromaSamplerAudioProcessor::getSupportedAudioWildcard() const

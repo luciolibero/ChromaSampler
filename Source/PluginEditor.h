@@ -49,10 +49,24 @@ private:
         float levelR = 0.0f;
     };
 
+    class MemoryGauge : public juce::Component,
+                        public juce::SettableTooltipClient
+    {
+    public:
+        void setMemoryUsage(size_t usedBytes, size_t budgetBytes, float pulsePhase);
+        void paint(juce::Graphics& g) override;
+
+    private:
+        size_t used = 0;
+        size_t budget = 512ULL * 1024ULL * 1024ULL;
+        float pulse = 0.0f;
+    };
+
     void timerCallback() override;
     void openSampleChooser();
     void openSaveSetChooser();
     void openLoadSetChooser();
+    void refreshMidiDeviceLists();
     void handleSampleFileSelected(const juce::File& file);
     void refreshSampleDisplay();
 
@@ -73,6 +87,18 @@ private:
     LabeledKnob tuneKnob;
     LabeledKnob outputGainKnob;
     StereoPeakMeter peakMeter;
+
+    // MIDI Routing & Memory Saturation bar
+    juce::Label midiInLabel { {}, "MIDI IN" };
+    juce::ComboBox midiInBox;
+    juce::Label midiOutLabel { {}, "MIDI OUT" };
+    juce::ComboBox midiOutBox;
+    juce::Label midiChLabel { {}, "CH" };
+    juce::ComboBox midiChBox;
+    juce::TextButton refreshMidiButton { "Scan" };
+    MemoryGauge memoryGauge;
+    juce::Array<juce::MidiDeviceInfo> cachedMidiInputs;
+    juce::Array<juce::MidiDeviceInfo> cachedMidiOutputs;
 
     // Multi-Zone toolbar
     juce::Label zoneLabel { {}, "ZONE" };
@@ -124,6 +150,7 @@ private:
 
     // Layout rects cached for painting card backgrounds
     juce::Rectangle<int> headerBounds;
+    juce::Rectangle<int> midiMemBarBounds;
     juce::Rectangle<int> zoneBarBounds;
     juce::Rectangle<int> regionCardBounds;
     juce::Rectangle<int> adsrCardBounds;
@@ -132,6 +159,7 @@ private:
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     bool isUpdatingZoneUi = false;
+    bool isUpdatingMidiUi = false;
     uint32_t lastObservedSampleCounter = 0;
     uint32_t lastObservedVelCounter = 0;
     float lastObservedIn = -1.0f;
@@ -140,6 +168,7 @@ private:
     bool lastObservedLoop = false;
     bool lastObservedReverse = false;
     int gcTickCounter = 0;
+    float memoryPulsePhase = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChromaSamplerAudioProcessorEditor)
 };

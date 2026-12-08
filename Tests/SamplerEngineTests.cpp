@@ -700,6 +700,34 @@ void testSaveAndLoadSetFile()
     setFile.deleteFile();
 }
 
+void testMemoryTelemetryAndMidiConfig()
+{
+    ChromaSamplerAudioProcessor proc;
+    proc.prepareToPlay(48000.0, 512);
+
+    check(proc.getTotalSampleMemoryBytes() == 0, "Empty processor starts at 0 sample bytes");
+    check(!proc.isMemorySaturated(), "Empty processor is not memory saturated");
+
+    // 10000 stereo float32 samples = 10000 * 2 * 4 = 80000 bytes
+    proc.setZoneSampleData(0, makeConstantSample(10000, 0.5f, 48000.0));
+    check(proc.getTotalSampleMemoryBytes() == 80000, "Single stereo zone reports exact byte count (80000)");
+
+    proc.addZone();
+    proc.setZoneSampleData(1, makeConstantSample(5000, 0.5f, 48000.0));
+    check(proc.getTotalSampleMemoryBytes() == 120000, "Two stereo zones sum exact byte count (120000)");
+    check(proc.getMemoryUsageRatio() > 0.0f && proc.getMemoryUsageRatio() < 0.01f, "Memory ratio scales cleanly against budget");
+
+    // MIDI output channel clamping and safe Off selection
+    proc.setMidiOutputChannel(0);
+    check(proc.getMidiOutputChannel() == 1, "MIDI output channel clamps lower bound to 1");
+    proc.setMidiOutputChannel(25);
+    check(proc.getMidiOutputChannel() == 16, "MIDI output channel clamps upper bound to 16");
+    proc.setMidiOutputChannel(7);
+    check(proc.getMidiOutputChannel() == 7, "MIDI output channel stores valid channel 7");
+    check(proc.selectMidiInputDevice({}), "Clearing MIDI input device succeeds");
+    check(proc.selectMidiOutputDevice({}), "Clearing MIDI output device succeeds");
+}
+
 } // namespace
 
 int main()
@@ -718,6 +746,7 @@ int main()
     testProcessorWavLoadAndStateRoundTrip();
     testMultiZoneSplitsAndLayers();
     testSaveAndLoadSetFile();
+    testMemoryTelemetryAndMidiConfig();
 
     std::cout << "ChromaSamplerTests finished: " << gPassed << " passed, " << gFailed << " failed.\n";
     return (gFailed == 0) ? 0 : 1;

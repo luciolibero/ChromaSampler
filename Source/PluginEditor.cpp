@@ -83,6 +83,67 @@ void ChromaSamplerAudioProcessorEditor::StereoPeakMeter::paint(juce::Graphics& g
 }
 
 //==============================================================================
+void ChromaSamplerAudioProcessorEditor::MemoryGauge::setMemoryUsage(size_t usedBytes,
+                                                                    size_t budgetBytes,
+                                                                    float pulsePhase)
+{
+    const bool saturated = (budgetBytes > 0)
+        && (static_cast<float>(usedBytes) / static_cast<float>(budgetBytes) >= ChromaSamplerAudioProcessor::kMemorySaturatedRatio);
+
+    if (usedBytes != used || budgetBytes != budget || saturated)
+    {
+        used = usedBytes;
+        budget = std::max<size_t>(1, budgetBytes);
+        pulse = pulsePhase;
+        repaint();
+    }
+}
+
+void ChromaSamplerAudioProcessorEditor::MemoryGauge::paint(juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const float ratio = static_cast<float>(used) / static_cast<float>(budget);
+    const float clamped = std::clamp(ratio, 0.0f, 1.0f);
+    const bool isWarn = ratio >= ChromaSamplerAudioProcessor::kMemoryWarnRatio;
+    const bool isSat  = ratio >= ChromaSamplerAudioProcessor::kMemorySaturatedRatio;
+
+    const float usedMb   = static_cast<float>(used) / (1024.0f * 1024.0f);
+    const float budgetMb = static_cast<float>(budget) / (1024.0f * 1024.0f);
+
+    const float pulseGlow = isSat ? (0.55f + 0.45f * std::sin(pulse)) : 1.0f;
+    const auto accent = isSat ? chroma::Theme::accentRed
+                              : (isWarn ? chroma::Theme::accentAmber : chroma::Theme::accentEmerald);
+
+    g.setColour(isSat ? chroma::Theme::accentRed.withAlpha(0.18f * pulseGlow) : chroma::Theme::background);
+    g.fillRoundedRectangle(bounds, 5.0f);
+    g.setColour(isSat ? chroma::Theme::accentRed.withAlpha(0.85f * pulseGlow) : chroma::Theme::panelBorder);
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, isSat ? 1.5f : 1.0f);
+
+    auto inner = bounds.reduced(6.0f, 3.0f);
+    auto barArea = inner.removeFromBottom(6.0f);
+
+    g.setColour(chroma::Theme::panelHeader);
+    g.fillRoundedRectangle(barArea, 3.0f);
+    if (clamped > 0.002f)
+    {
+        g.setColour(accent);
+        g.fillRoundedRectangle(barArea.withWidth(std::max(4.0f, barArea.getWidth() * clamped)), 3.0f);
+    }
+
+    juce::String statusText;
+    if (isSat)
+        statusText = "MEMORIA SATURA! " + juce::String(usedMb, 1) + "/" + juce::String(budgetMb, 0) + " MB";
+    else if (isWarn)
+        statusText = "RAM ALTA: " + juce::String(usedMb, 1) + "/" + juce::String(budgetMb, 0) + " MB";
+    else
+        statusText = "RAM: " + juce::String(usedMb, 1) + " / " + juce::String(budgetMb, 0) + " MB";
+
+    g.setColour(isSat ? chroma::Theme::accentRed : (isWarn ? chroma::Theme::accentAmber : chroma::Theme::textSecondary));
+    g.setFont(juce::Font(juce::FontOptions(10.0f, isSat || isWarn ? juce::Font::bold : juce::Font::plain)));
+    g.drawText(statusText, inner, juce::Justification::centredLeft, true);
+}
+
+//==============================================================================
 ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSamplerAudioProcessor& p)
     : AudioProcessorEditor(&p),
       audioProcessor(p),
@@ -146,21 +207,68 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(outputGainKnob);
     addAndMakeVisible(peakMeter);
 
-    // Multi-Zone toolbar
+    // Multi-Zone & MIDI strip labels
     auto styleMiniLabel = [](juce::Label& l)
     {
         l.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
         l.setColour(juce::Label::textColourId, chroma::Theme::textSecondary);
         l.setJustificationType(juce::Justification::centredRight);
     };
+    styleMiniLabel(midiInLabel);
+    styleMiniLabel(midiOutLabel);
+    styleMiniLabel(midiChLabel);
     styleMiniLabel(zoneLabel);
     styleMiniLabel(lowNoteLabel);
     styleMiniLabel(highNoteLabel);
     styleMiniLabel(zoneVolLabel);
+    addAndMakeVisible(midiInLabel);
+    addAndMakeVisible(midiOutLabel);
+    addAndMakeVisible(midiChLabel);
     addAndMakeVisible(zoneLabel);
     addAndMakeVisible(lowNoteLabel);
     addAndMakeVisible(highNoteLabel);
     addAndMakeVisible(zoneVolLabel);
+
+    midiInBox.setTooltip("Scegli il controller MIDI in ingresso (oppure Host DAW)");
+    midiInBox.onChange = [this]
+    {
+        if (isUpdatingMidiUi) return;
+        const int idx = midiInBox.getSelectedItemIndex();
+        if (idx <= 0)
+            audioProcessor.selectMidiInputDevice({});
+        else if (idx - 1 < cachedMidiInputs.size())
+            audioProcessor.selectMidiInputDevice(cachedMidiInputs[idx - 1].identifier);
+    };
+    addAndMakeVisible(midiInBox);
+
+    midiOutBox.setTooltip("Scegli l'apparecchio MIDI esterno da pilotare");
+    midiOutBox.onChange = [this]
+    {
+        if (isUpdatingMidiUi) return;
+        const int idx = midiOutBox.getSelectedItemIndex();
+        if (idx <= 0)
+            audioProcessor.selectMidiOutputDevice({});
+        else if (idx - 1 < cachedMidiOutputs.size())
+            audioProcessor.selectMidiOutputDevice(cachedMidiOutputs[idx - 1].identifier);
+    };
+    addAndMakeVisible(midiOutBox);
+
+    for (int ch = 1; ch <= 16; ++ch)
+        midiChBox.addItem("Ch " + juce::String(ch), ch);
+    midiChBox.setSelectedId(audioProcessor.getMidiOutputChannel(), juce::dontSendNotification);
+    midiChBox.setTooltip("Canale MIDI inviato all'apparecchio MIDI OUT (1-16)");
+    midiChBox.onChange = [this]
+    {
+        audioProcessor.setMidiOutputChannel(midiChBox.getSelectedId());
+    };
+    addAndMakeVisible(midiChBox);
+
+    refreshMidiButton.setTooltip("Aggiorna elenco periferiche MIDI collegate");
+    refreshMidiButton.onClick = [this] { refreshMidiDeviceLists(); };
+    addAndMakeVisible(refreshMidiButton);
+
+    memoryGauge.setTooltip("Memoria RAM campioni caricati (avviso >= 70%, MEMORIA SATURA >= 90%)");
+    addAndMakeVisible(memoryGauge);
 
     zoneSelectorBox.onChange = [this]
     {
@@ -325,12 +433,13 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(midiKeyboard);
 
     refreshSampleDisplay();
+    refreshMidiDeviceLists();
 
     setResizable(true, true);
-    setResizeLimits(920, 600, 1540, 940);
-    setSize(1080, 680);
+    setResizeLimits(920, 640, 1540, 980);
+    setSize(1080, 716);
 
-    startTimerHz(30);
+    startTimerHz(60);
 }
 
 ChromaSamplerAudioProcessorEditor::~ChromaSamplerAudioProcessorEditor()
@@ -471,10 +580,55 @@ void ChromaSamplerAudioProcessorEditor::refreshSampleDisplay()
     isUpdatingZoneUi = false;
 }
 
+void ChromaSamplerAudioProcessorEditor::refreshMidiDeviceLists()
+{
+    isUpdatingMidiUi = true;
+
+    cachedMidiInputs = audioProcessor.getAvailableMidiInputs();
+    cachedMidiOutputs = audioProcessor.getAvailableMidiOutputs();
+
+    const auto currentInId = audioProcessor.getSelectedMidiInputIdentifier();
+    midiInBox.clear(juce::dontSendNotification);
+    midiInBox.addItem("Host / DAW", 1);
+    int selectedInItem = 1;
+    for (int i = 0; i < cachedMidiInputs.size(); ++i)
+    {
+        midiInBox.addItem(cachedMidiInputs[i].name, i + 2);
+        if (cachedMidiInputs[i].identifier == currentInId)
+            selectedInItem = i + 2;
+    }
+    midiInBox.setSelectedId(selectedInItem, juce::dontSendNotification);
+
+    const auto currentOutId = audioProcessor.getSelectedMidiOutputIdentifier();
+    midiOutBox.clear(juce::dontSendNotification);
+    midiOutBox.addItem("Off (Solo Audio)", 1);
+    int selectedOutItem = 1;
+    for (int i = 0; i < cachedMidiOutputs.size(); ++i)
+    {
+        midiOutBox.addItem(cachedMidiOutputs[i].name, i + 2);
+        if (cachedMidiOutputs[i].identifier == currentOutId)
+            selectedOutItem = i + 2;
+    }
+    midiOutBox.setSelectedId(selectedOutItem, juce::dontSendNotification);
+
+    isUpdatingMidiUi = false;
+}
+
 void ChromaSamplerAudioProcessorEditor::timerCallback()
 {
+    // Flush queued MIDI events to the selected external MIDI device first for minimal latency
+    audioProcessor.flushPendingMidiOutput();
+
     if (audioProcessor.getSampleChangeCounter() != lastObservedSampleCounter)
         refreshSampleDisplay();
+
+    // Update live RAM / Memory Saturation gauge
+    memoryPulsePhase += 0.16f;
+    if (memoryPulsePhase > juce::MathConstants<float>::twoPi)
+        memoryPulsePhase -= juce::MathConstants<float>::twoPi;
+    memoryGauge.setMemoryUsage(audioProcessor.getTotalSampleMemoryBytes(),
+                               ChromaSamplerAudioProcessor::kMemoryBudgetBytes,
+                               memoryPulsePhase);
 
     const auto& eng = audioProcessor.getEngine();
     waveformDisplay.setPlayheadNormalized(eng.getPlayheadNormalized());
@@ -515,7 +669,7 @@ void ChromaSamplerAudioProcessorEditor::timerCallback()
         velocityCurveDisplay.decayHitAnimation();
     }
 
-    if (++gcTickCounter >= 30)
+    if (++gcTickCounter >= 60)
     {
         gcTickCounter = 0;
         audioProcessor.garbageCollectRetiredSamples();
@@ -526,8 +680,8 @@ void ChromaSamplerAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(chroma::Theme::background);
 
-    // Header & Zone bar backdrops
-    for (const auto& box : { headerBounds, zoneBarBounds })
+    // Header, MIDI+Memory bar & Zone bar backdrops
+    for (const auto& box : { headerBounds, midiMemBarBounds, zoneBarBounds })
     {
         g.setColour(chroma::Theme::panel);
         g.fillRoundedRectangle(box.toFloat(), 8.0f);
@@ -591,6 +745,29 @@ void ChromaSamplerAudioProcessorEditor::resized()
         saveSetButton.setBounds(h.removeFromRight(72).reduced(0, 12));
         h.removeFromRight(6);
         loadButton.setBounds(h.removeFromRight(96).reduced(0, 12));
+    }
+
+    area.removeFromTop(pad);
+
+    // 1b. MIDI Routing & Memory Saturation Bar
+    midiMemBarBounds = area.removeFromTop(34);
+    {
+        auto m = midiMemBarBounds.reduced(8, 4);
+        midiInLabel.setBounds(m.removeFromLeft(46));
+        m.removeFromLeft(4);
+        midiInBox.setBounds(m.removeFromLeft(165));
+        m.removeFromLeft(10);
+        midiOutLabel.setBounds(m.removeFromLeft(56));
+        m.removeFromLeft(4);
+        midiOutBox.setBounds(m.removeFromLeft(185));
+        m.removeFromLeft(6);
+        midiChLabel.setBounds(m.removeFromLeft(22));
+        m.removeFromLeft(4);
+        midiChBox.setBounds(m.removeFromLeft(64));
+        m.removeFromLeft(6);
+        refreshMidiButton.setBounds(m.removeFromLeft(48));
+
+        memoryGauge.setBounds(m.removeFromRight(std::min(250, std::max(170, m.getWidth() - 10))));
     }
 
     area.removeFromTop(pad);

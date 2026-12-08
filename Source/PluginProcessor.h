@@ -5,16 +5,24 @@
 #include "DSP/SamplerEngine.h"
 #include "DSP/SamplerParameters.h"
 
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
 #include <atomic>
+#include <cstddef>
+#include <memory>
 #include <vector>
 
 class ChromaSamplerAudioProcessor : public juce::AudioProcessor,
-                                    private juce::AudioProcessorValueTreeState::Listener
+                                    private juce::AudioProcessorValueTreeState::Listener,
+                                    private juce::MidiInputCallback
 {
 public:
     static constexpr int kMaxZones = 16;
+    static constexpr size_t kMemoryBudgetBytes = 512ULL * 1024ULL * 1024ULL; // 512 MB soft RAM budget
+    static constexpr float kMemoryWarnRatio = 0.70f;
+    static constexpr float kMemorySaturatedRatio = 0.90f;
 
     ChromaSamplerAudioProcessor();
     ~ChromaSamplerAudioProcessor() override;
@@ -41,7 +49,7 @@ public:
     #endif
     }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
@@ -87,6 +95,27 @@ public:
 
     uint32_t getSampleChangeCounter() const noexcept { return sampleChangeCounter.load(std::memory_order_acquire); }
 
+    // Memory usage & saturation telemetry
+    size_t getTotalSampleMemoryBytes() const noexcept;
+    float getMemoryUsageRatio() const noexcept;
+    bool isMemorySaturated() const noexcept { return getMemoryUsageRatio() >= kMemorySaturatedRatio; }
+
+    // Hardware / Virtual MIDI Device routing (MIDI IN selector + MIDI OUT target device to drive)
+    juce::Array<juce::MidiDeviceInfo> getAvailableMidiInputs() const;
+    juce::Array<juce::MidiDeviceInfo> getAvailableMidiOutputs() const;
+    bool selectMidiInputDevice(const juce::String& deviceIdentifier);   // empty = Host / None
+    bool selectMidiOutputDevice(const juce::String& deviceIdentifier);  // empty = Off
+    juce::String getSelectedMidiInputIdentifier() const { return selectedMidiInputId; }
+    juce::String getSelectedMidiOutputIdentifier() const { return selectedMidiOutputId; }
+    void setMidiOutputChannel(int channel1To16) noexcept;
+    int getMidiOutputChannel() const noexcept { return midiOutputChannel.load(std::memory_order_relaxed); }
+
+    /**
+     * Drains queued MIDI messages from the audio thread and transmits them to the
+     * selected external MIDI output device. Call periodically on the message thread.
+     */
+    void flushPendingMidiOutput();
+
     /**
      * Frees previously replaced sample buffers and zone maps that are no longer
      * referenced by active audio voices. Safe to call periodically on the message thread.
@@ -106,13 +135,33 @@ public:
 
 private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
+    void handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message) override;
     void publishZonesSnapshot();
     void syncSelectedZoneToApvts();
+    void enqueueMidiOutMessage(const juce::MidiMessage& msg) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     chroma::SamplerEngine engine;
     juce::AudioFormatManager formatManager;
     juce::MidiKeyboardState keyboardState;
+
+    // External MIDI device selection
+    std::unique_ptr<juce::MidiInput> midiInputDevice;
+    std::unique_ptr<juce::MidiOutput> midiOutputDevice;
+    juce::String selectedMidiInputId;
+    juce::String selectedMidiOutputId;
+    std::atomic<int> midiOutputChannel { 1 }; // 1..16
+    std::atomic<bool> hasMidiOutputDevice { false };
+
+    // Lock-free FIFO for forwarding MIDI events from processBlock to MidiOutput
+    struct RawMidiEvent
+    {
+        uint8_t data[3] { 0, 0, 0 };
+        int size = 0;
+    };
+    static constexpr int kMidiOutFifoSize = 256;
+    juce::AbstractFifo midiOutFifo { kMidiOutFifoSize };
+    std::array<RawMidiEvent, kMidiOutFifoSize> midiOutBuffer;
 
     // Message-thread authoritative zone list + real-time immutable snapshot
     chroma::ZoneList editableZones;
@@ -126,6 +175,7 @@ private:
     std::vector<chroma::ZoneListPtr> retiredZoneMaps;
     std::vector<chroma::SampleBufferPtr> retiredSamples;
     std::atomic<uint32_t> sampleChangeCounter { 0 };
+    std::atomic<size_t> totalSampleMemoryBytes { 0 };
 
     // Cached atomic parameter pointers for real-time processBlock reads
     std::atomic<float>* paramSampleIn        = nullptr;

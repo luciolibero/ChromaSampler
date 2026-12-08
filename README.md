@@ -6,6 +6,11 @@ Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con 
 
 ## Funzionalità principali
 
+- **Routing MIDI (MIDI IN / MIDI OUT / Canale 1–16)**:
+  - Scegli il dispositivo **MIDI IN** sorgente e l'**apparecchio MIDI OUT da pilotare** (synth hardware, expander, interfacce USB-MIDI o porte virtuali IAC/loopMIDI) con selezione del **Canale MIDI (`CH 1–16`)** e pulsante **Scan** per rilevare al volo nuovi dispositivi collegati.
+  - Tutte le note suonate da tastiera a schermo, tastiera PC o controller MIDI vengono inoltrate in tempo reale (lock-free nel plugin C++ e via Web MIDI nella versione Standalone HTML) all'apparecchio MIDI scelto.
+- **Indicatore di Memoria Satura (`RAM` Meter)**:
+  - Barra live in tempo reale della memoria RAM occupata dai campioni audio rispetto al budget consigliato (`512 MB` desktop, `256 MB` mobile in Standalone Web), con 3 stati visivi: **verde** normale (`< 70%`), **ambra `RAM ALTA`** (`>= 70%`) e **rosso lampeggiante `MEMORIA SATURA!`** (`>= 90%`).
 - **Salvataggio e Richiamo Set (`.chromaset`)**:
   - Pulsanti **Save Set** / **Load Set** per salvare e richiamare in qualsiasi momento l'intero schema multi-zona (tutte le zone, intervalli `LOW–HIGH`, `Root`, `In/Out`, `Loop`, `Reverse`, `ADSR`, `Filtro`, `Velocity` e campioni audio incorporati in WAV Base64 — **100% compatibile tra plugin C++ VST3/AU e Standalone HTML**).
 - **Multi-Zone Key Mapping (Split & Layer fino a 16 zone)**:

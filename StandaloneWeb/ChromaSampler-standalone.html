@@ -452,6 +452,103 @@
     user-select: text;
     -webkit-user-select: text;
   }
+
+  .midi-mem-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 14px;
+  }
+
+  .midi-routing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .midi-routing select {
+    max-width: 195px;
+    text-overflow: ellipsis;
+  }
+
+  .mem-gauge {
+    position: relative;
+    min-width: 220px;
+    flex: 0 1 285px;
+    height: 24px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  .mem-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: rgba(52, 211, 153, 0.30);
+    transition: width 0.25s ease, background 0.25s ease;
+    pointer-events: none;
+  }
+
+  .mem-text {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.03em;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mem-gauge.warn {
+    border-color: var(--amber);
+  }
+  .mem-gauge.warn .mem-fill {
+    background: rgba(245, 158, 11, 0.38);
+  }
+  .mem-gauge.warn .mem-text {
+    color: #fde68a;
+  }
+
+  .mem-gauge.saturated {
+    border-color: var(--red);
+    animation: memPulse 0.9s ease-in-out infinite;
+  }
+  .mem-gauge.saturated .mem-fill {
+    background: rgba(239, 68, 68, 0.55);
+  }
+  .mem-gauge.saturated .mem-text {
+    color: #fecaca;
+  }
+
+  @keyframes memPulse {
+    0%, 100% {
+      box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+      background: rgba(239, 68, 68, 0.14);
+    }
+    50% {
+      box-shadow: 0 0 12px 2px rgba(239, 68, 68, 0.72);
+      background: rgba(239, 68, 68, 0.32);
+    }
+  }
 </style>
 </head>
 <body>
@@ -497,12 +594,34 @@
         </div>
       </div>
 
-      <div id="midiPill" class="midi-pill" title="Stato Web MIDI">MIDI: —</div>
-
       <div class="meter-wrap" title="Stereo Peak Meter">
         <div id="meterL" class="meter-bar"></div>
         <div id="meterR" class="meter-bar"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- MIDI ROUTING & MEMORY SATURATION BAR -->
+  <div class="midi-mem-bar">
+    <div class="midi-routing">
+      <div class="inline-ctrl">
+        MIDI IN
+        <select id="midiInSelect" title="Sorgente MIDI in ingresso"></select>
+      </div>
+      <div class="inline-ctrl">
+        MIDI OUT
+        <select id="midiOutSelect" title="Apparecchio MIDI esterno da pilotare"></select>
+      </div>
+      <div class="inline-ctrl">
+        CH
+        <select id="midiOutChSelect" title="Canale MIDI di uscita (1-16)"></select>
+      </div>
+      <button id="scanMidiBtn" class="btn sm" title="Aggiorna lista apparecchi MIDI collegati">Scan</button>
+      <span id="midiPill" class="midi-pill" title="Stato Web MIDI">MIDI: —</span>
+    </div>
+    <div id="memGauge" class="mem-gauge" title="Memoria RAM occupata dai campioni audio (avviso >= 70%, MEMORIA SATURA >= 90%)">
+      <div id="memFill" class="mem-fill"></div>
+      <div id="memText" class="mem-text">RAM: 0.0 / 512 MB</div>
     </div>
   </div>
 
@@ -716,6 +835,85 @@
   const formatTime = (sec) => sec < 1 ? `${(sec * 1000).toFixed(1)} ms` : `${sec.toFixed(3)} s`;
 
   // =========================================================================
+  // Memory Telemetry & Saturation Warning
+  // =========================================================================
+  const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const MEM_BUDGET_BYTES = (IS_MOBILE ? 256 : 512) * 1024 * 1024;
+  const MEM_WARN_RATIO = 0.70;
+  const MEM_SATURATED_RATIO = 0.90;
+
+  function calcSampleMemoryBytes() {
+    let bytes = 0;
+    for (const z of zones) {
+      if (z.sampleBuffer) bytes += z.sampleBuffer.numberOfChannels * z.sampleBuffer.length * 4;
+      if (z.reversedBuffer) bytes += z.reversedBuffer.numberOfChannels * z.reversedBuffer.length * 4;
+      if (z.loopBakedBuffer) bytes += z.loopBakedBuffer.numberOfChannels * z.loopBakedBuffer.length * 4;
+    }
+    return bytes;
+  }
+
+  function isMemorySaturated() {
+    return (calcSampleMemoryBytes() / MEM_BUDGET_BYTES) >= MEM_SATURATED_RATIO;
+  }
+
+  function updateMemoryGauge() {
+    const usedBytes = calcSampleMemoryBytes();
+    const ratio = usedBytes / MEM_BUDGET_BYTES;
+    const usedMb = usedBytes / (1024 * 1024);
+    const budgetMb = Math.round(MEM_BUDGET_BYTES / (1024 * 1024));
+    const pct = Math.min(999, Math.round(ratio * 100));
+
+    const gauge = document.getElementById('memGauge');
+    const fill = document.getElementById('memFill');
+    const txt = document.getElementById('memText');
+    if (!gauge || !fill || !txt) return;
+
+    fill.style.width = `${clamp(ratio * 100, 0, 100).toFixed(1)}%`;
+    gauge.classList.toggle('warn', ratio >= MEM_WARN_RATIO && ratio < MEM_SATURATED_RATIO);
+    gauge.classList.toggle('saturated', ratio >= MEM_SATURATED_RATIO);
+
+    if (ratio >= MEM_SATURATED_RATIO) {
+      txt.textContent = `⚠ MEMORIA SATURA! ${usedMb.toFixed(1)} / ${budgetMb} MB (${pct}%)`;
+    } else if (ratio >= MEM_WARN_RATIO) {
+      txt.textContent = `RAM ALTA: ${usedMb.toFixed(1)} / ${budgetMb} MB (${pct}%)`;
+    } else {
+      txt.textContent = `RAM: ${usedMb.toFixed(1)} / ${budgetMb} MB (${pct}%)`;
+    }
+  }
+
+  // =========================================================================
+  // MIDI Output Routing State & Helpers
+  // =========================================================================
+  let midiAccess = null;
+  let selectedMidiInId = 'all';
+  let selectedMidiOutId = '';
+  let midiOutChannel = 1;
+
+  function sendMidiOutBytes(bytes) {
+    if (!midiAccess || !selectedMidiOutId) return;
+    const out = midiAccess.outputs.get(selectedMidiOutId);
+    if (out) {
+      try { out.send(bytes); } catch (_) {}
+    }
+  }
+
+  function sendMidiOutNoteOn(midiNote, vel) {
+    const ch = (midiOutChannel - 1) & 0x0f;
+    const v7 = clamp(Math.round(vel * 127), 1, 127);
+    sendMidiOutBytes([0x90 | ch, midiNote & 0x7f, v7]);
+  }
+
+  function sendMidiOutNoteOff(midiNote) {
+    const ch = (midiOutChannel - 1) & 0x0f;
+    sendMidiOutBytes([0x80 | ch, midiNote & 0x7f, 0]);
+  }
+
+  function sendAllNotesOffToSelectedOutput() {
+    const ch = (midiOutChannel - 1) & 0x0f;
+    sendMidiOutBytes([0xb0 | ch, 123, 0]);
+  }
+
+  // =========================================================================
   // Demo Sample Generator (contrasting timbres per zone index!)
   // =========================================================================
   function synthesizeDemoForZone(zone, variantIdx) {
@@ -785,6 +983,7 @@
     } else {
       renderZoneChips();
       drawKeyzoneStrip();
+      updateMemoryGauge();
     }
   }
 
@@ -818,6 +1017,7 @@
     }
     zone.loopBakedBuffer = outBuf;
     zone.loopBakedKey = key;
+    updateMemoryGauge();
     return outBuf;
   }
 
@@ -826,6 +1026,9 @@
       const ctx = ensureAudio();
       const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
       assignBufferToZone(currentZone(), decoded, file.name, true);
+      if (isMemorySaturated()) {
+        document.getElementById('fileStatus').textContent += ' — ⚠ MEMORIA SATURA!';
+      }
     } catch (_) {
       document.getElementById('fileStatus').textContent = `Errore decodifica: ${file.name}`;
     }
@@ -977,6 +1180,7 @@
   function noteOn(midiNote, velocity = 0.85) {
     ensureAudio();
     const vel = clamp(velocity, 0.01, 1.0);
+    sendMidiOutNoteOn(midiNote, vel);
     let triggeredAny = false;
     for (const z of zones) {
       const lo = Math.min(z.lowNote, z.highNote);
@@ -995,6 +1199,7 @@
   }
 
   function noteOff(midiNote) {
+    sendMidiOutNoteOff(midiNote);
     highlightKey(midiNote, false);
     if (!audioCtx) return;
     const now = audioCtx.currentTime;
@@ -1519,6 +1724,7 @@
     setViewWindow(viewStart, viewEnd);
     drawKeyzoneStrip();
     renderKeyboard();
+    updateMemoryGauge();
   }
 
   function syncModeStates() {
@@ -1755,25 +1961,141 @@
     if (heldPc.has(k)) { heldPc.delete(k); noteOff(pcKeyBaseMidi + PC_MAP[k]); }
   });
 
-  if (navigator.requestMIDIAccess) {
-    navigator.requestMIDIAccess().then((midi) => {
-      const bind = () => {
-        let c = 0;
-        for (const inp of midi.inputs.values()) {
-          c++;
-          inp.onmidimessage = (m) => {
-            const [st, d1, d2] = m.data, cmd = st & 0xf0;
-            if (cmd === 0x90 && d2 > 0) noteOn(d1, d2 / 127);
-            else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
-          };
-        }
-        const p = document.getElementById('midiPill');
-        p.textContent = c > 0 ? `MIDI: ${c} in` : 'MIDI: pronto';
-        p.classList.toggle('connected', c > 0);
-      };
-      bind(); midi.onstatechange = bind;
-    }).catch(() => {});
+  // =========================================================================
+  // Web MIDI Device Selection (MIDI IN + MIDI OUT target + Channel 1–16)
+  // =========================================================================
+  const midiInSelect = document.getElementById('midiInSelect');
+  const midiOutSelect = document.getElementById('midiOutSelect');
+  const midiOutChSelect = document.getElementById('midiOutChSelect');
+  const scanMidiBtn = document.getElementById('scanMidiBtn');
+  const midiPill = document.getElementById('midiPill');
+
+  for (let ch = 1; ch <= 16; ch++) {
+    const opt = document.createElement('option');
+    opt.value = String(ch);
+    opt.textContent = `Ch ${ch}`;
+    midiOutChSelect.appendChild(opt);
   }
+  midiOutChSelect.value = '1';
+
+  midiInSelect.addEventListener('change', () => {
+    selectedMidiInId = midiInSelect.value;
+  });
+
+  midiOutSelect.addEventListener('change', () => {
+    sendAllNotesOffToSelectedOutput();
+    selectedMidiOutId = midiOutSelect.value;
+    updateMidiPillStatus();
+  });
+
+  midiOutChSelect.addEventListener('change', () => {
+    sendAllNotesOffToSelectedOutput();
+    midiOutChannel = clamp(parseInt(midiOutChSelect.value, 10) || 1, 1, 16);
+    updateMidiPillStatus();
+  });
+
+  function updateMidiPillStatus() {
+    if (!midiAccess) return;
+    const inCount = midiAccess.inputs.size;
+    const outCount = midiAccess.outputs.size;
+    const outActive = selectedMidiOutId && midiAccess.outputs.has(selectedMidiOutId);
+    midiPill.textContent = outActive
+      ? `MIDI OUT: Ch ${midiOutChannel}`
+      : (inCount > 0 || outCount > 0 ? `MIDI: ${inCount} in / ${outCount} out` : 'MIDI: pronto');
+    midiPill.classList.toggle('connected', outActive || inCount > 0);
+  }
+
+  function populateMidiSelectors() {
+    if (!midiAccess) return;
+    const prevIn = selectedMidiInId;
+    const prevOut = selectedMidiOutId;
+
+    midiInSelect.innerHTML = '';
+    const optAll = document.createElement('option');
+    optAll.value = 'all';
+    optAll.textContent = 'Tutti gli ingressi';
+    midiInSelect.appendChild(optAll);
+    const optNoneIn = document.createElement('option');
+    optNoneIn.value = 'none';
+    optNoneIn.textContent = 'Nessuno (Off)';
+    midiInSelect.appendChild(optNoneIn);
+
+    let foundPrevIn = (prevIn === 'all' || prevIn === 'none');
+    for (const inp of midiAccess.inputs.values()) {
+      const opt = document.createElement('option');
+      opt.value = inp.id;
+      opt.textContent = inp.name || `MIDI IN ${inp.id}`;
+      midiInSelect.appendChild(opt);
+      if (inp.id === prevIn) foundPrevIn = true;
+
+      inp.onmidimessage = (m) => {
+        if (selectedMidiInId === 'none') return;
+        if (selectedMidiInId !== 'all' && inp.id !== selectedMidiInId) return;
+        const data = m.data;
+        if (!data || data.length < 2) return;
+        const st = data[0], d1 = data[1], d2 = data.length > 2 ? data[2] : 0;
+        const cmd = st & 0xf0;
+        if (cmd === 0x90 && d2 > 0) {
+          noteOn(d1, d2 / 127);
+        } else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) {
+          noteOff(d1);
+        } else if (cmd === 0xb0 || cmd === 0xe0 || cmd === 0xc0 || cmd === 0xd0) {
+          // Forward CC, Pitch Bend, Program Change, Channel Pressure to selected MIDI OUT
+          const outStatus = cmd | ((midiOutChannel - 1) & 0x0f);
+          sendMidiOutBytes(data.length > 2 ? [outStatus, d1, d2] : [outStatus, d1]);
+        }
+      };
+    }
+    selectedMidiInId = foundPrevIn ? prevIn : 'all';
+    midiInSelect.value = selectedMidiInId;
+
+    midiOutSelect.innerHTML = '';
+    const optOffOut = document.createElement('option');
+    optOffOut.value = '';
+    optOffOut.textContent = 'Off (Solo Audio)';
+    midiOutSelect.appendChild(optOffOut);
+
+    let foundPrevOut = (prevOut === '');
+    for (const out of midiAccess.outputs.values()) {
+      const opt = document.createElement('option');
+      opt.value = out.id;
+      opt.textContent = out.name || `MIDI OUT ${out.id}`;
+      midiOutSelect.appendChild(opt);
+      if (out.id === prevOut) foundPrevOut = true;
+    }
+    selectedMidiOutId = foundPrevOut ? prevOut : '';
+    midiOutSelect.value = selectedMidiOutId;
+    updateMidiPillStatus();
+  }
+
+  function initWebMidi() {
+    if (!navigator.requestMIDIAccess) {
+      midiInSelect.innerHTML = '<option value="none">Web MIDI non supportato</option>';
+      midiOutSelect.innerHTML = '<option value="">Usa Chrome / Edge</option>';
+      midiInSelect.disabled = true;
+      midiOutSelect.disabled = true;
+      midiOutChSelect.disabled = true;
+      scanMidiBtn.disabled = true;
+      midiPill.textContent = 'MIDI: N/D';
+      return;
+    }
+    navigator.requestMIDIAccess().then((midi) => {
+      midiAccess = midi;
+      populateMidiSelectors();
+      midi.onstatechange = populateMidiSelectors;
+    }).catch(() => {
+      midiInSelect.innerHTML = '<option value="none">Accesso MIDI negato</option>';
+      midiOutSelect.innerHTML = '<option value="">Off (Solo Audio)</option>';
+      midiPill.textContent = 'MIDI: negato';
+    });
+  }
+
+  scanMidiBtn.addEventListener('click', () => {
+    if (midiAccess) populateMidiSelectors();
+    else initWebMidi();
+  });
+
+  initWebMidi();
 
   // Animation loop
   const mL = new Float32Array(256), mR = new Float32Array(256);
