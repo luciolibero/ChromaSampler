@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ChromaSampler — Multi-Zone Standalone</title>
+<title>ChromaSampler — Lucio Ardito - Marco Bertoni</title>
 <style>
   :root {
     --bg: #111318;
@@ -422,6 +422,36 @@
   }
 
   .key-black.active { background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%); }
+
+  .brand-credit {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--amber);
+    letter-spacing: 0.04em;
+  }
+
+  .set-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 6px;
+    border-radius: 7px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  .set-name-input {
+    width: 112px;
+    background: transparent;
+    color: var(--text);
+    border: none;
+    outline: none;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 4px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
 </style>
 </head>
 <body>
@@ -433,13 +463,21 @@
         CHROMA SAMPLER
         <span class="badge-standalone">MULTI-ZONE</span>
       </div>
+      <div class="brand-credit">Lucio Ardito - Marco Bertoni</div>
       <div id="fileStatus" class="file-status">Zona 1 pronta — trascina un file WAV/MP3/AIFF/FLAC</div>
     </div>
 
     <div class="header-controls">
       <input id="fileInput" type="file" accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a" style="display:none" />
+      <input id="setFileInput" type="file" accept=".chromaset,.json,application/json" style="display:none" />
       <button id="loadBtn" class="btn primary">Load Sample</button>
       <button id="demoBtn" class="btn" title="Carica campione demo nella zona selezionata">Demo Tone</button>
+
+      <div class="set-group" title="Salva o richiama l'intero schema multi-zona (.chromaset)">
+        <input id="setNameInput" class="set-name-input" type="text" value="MySet" placeholder="Nome Set" />
+        <button id="saveSetBtn" class="btn sm primary">Salva Set</button>
+        <button id="loadSetBtn" class="btn sm">Carica Set</button>
+      </div>
 
       <div class="inline-ctrl">
         ROOT
@@ -1756,6 +1794,193 @@
     }
     requestAnimationFrame(tick);
   }
+
+  // =========================================================================
+  // Save & Load Complete Multi-Zone Set (.chromaset, cross-compatible with C++)
+  // =========================================================================
+  function encodeAudioBufferToWavBase64(buffer) {
+    const numCh = Math.min(2, buffer.numberOfChannels);
+    const numFrames = buffer.length;
+    const sampleRate = buffer.sampleRate;
+    const bytesPerSample = 2;
+    const blockAlign = numCh * bytesPerSample;
+    const dataSize = numFrames * blockAlign;
+    const ab = new ArrayBuffer(44 + dataSize);
+    const dv = new DataView(ab);
+
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    dv.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true); // PCM
+    dv.setUint16(22, numCh, true);
+    dv.setUint32(24, sampleRate, true);
+    dv.setUint32(28, sampleRate * blockAlign, true);
+    dv.setUint16(32, blockAlign, true);
+    dv.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    dv.setUint32(40, dataSize, true);
+
+    const channels = [];
+    for (let ch = 0; ch < numCh; ch++) channels.push(buffer.getChannelData(ch));
+    let offset = 44;
+    for (let i = 0; i < numFrames; i++) {
+      for (let ch = 0; ch < numCh; ch++) {
+        const s = clamp(channels[ch][i], -1, 1);
+        dv.setInt16(offset, s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff), true);
+        offset += 2;
+      }
+    }
+
+    const bytes = new Uint8Array(ab);
+    const chunks = [];
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+    }
+    return btoa(chunks.join(''));
+  }
+
+  async function decodeWavBase64ToAudioBuffer(b64) {
+    const ctx = ensureAudio();
+    const bin = atob(b64);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    return ctx.decodeAudioData(bytes.buffer.slice(0));
+  }
+
+  function saveSetToFile() {
+    const filterModeIdx = globalParams.filterMode === 'off' ? 0 : (globalParams.filterMode === 'highpass' ? 2 : 1);
+    const payload = {
+      format: 'ChromaSamplerSet',
+      version: 1,
+      author: 'Lucio Ardito - Marco Bertoni',
+      selectedIndex: selectedZoneIdx,
+      global: {
+        attack: globalParams.attack,
+        decay: globalParams.decay,
+        sustain: globalParams.sustain,
+        release: globalParams.release,
+        filterMode: filterModeIdx,
+        filterCutoff: globalParams.filterCutoff,
+        filterResonance: globalParams.filterResonance,
+        velSensitivity: globalParams.velSensitivity,
+        velCurve: globalParams.velCurve,
+        outputGainDb: globalParams.outputGainDb,
+      },
+      zones: zones.map((z) => {
+        const obj = {
+          id: z.id,
+          name: z.name,
+          filePath: '',
+          lowNote: z.lowNote,
+          highNote: z.highNote,
+          rootNote: z.rootNote,
+          sampleIn: z.sampleIn,
+          sampleOut: z.sampleOut,
+          loopEnabled: z.loopEnabled,
+          loopCrossfade: z.loopCrossfade,
+          reverse: z.reverse,
+          tune: z.tune,
+          gainDb: z.gainDb,
+        };
+        if (z.sampleBuffer) {
+          obj.audioWavBase64 = encodeAudioBufferToWavBase64(z.sampleBuffer);
+        }
+        return obj;
+      }),
+    };
+
+    const rawName = (document.getElementById('setNameInput').value || 'MySet').trim().replace(/[^a-zA-Z0-9_\-\s]/g, '') || 'MySet';
+    const fileName = rawName.endsWith('.chromaset') ? rawName : `${rawName}.chromaset`;
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    document.getElementById('fileStatus').textContent = `Set salvato: ${fileName} (${zones.length} zone)`;
+  }
+
+  async function loadSetFromFile(file) {
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!data || data.format !== 'ChromaSamplerSet' || !Array.isArray(data.zones) || data.zones.length === 0) {
+        document.getElementById('fileStatus').textContent = `File Set non valido: ${file.name}`;
+        return;
+      }
+
+      if (data.global) {
+        const g = data.global;
+        if (typeof g.attack === 'number') globalParams.attack = clamp(g.attack, 0.001, 5);
+        if (typeof g.decay === 'number') globalParams.decay = clamp(g.decay, 0.001, 5);
+        if (typeof g.sustain === 'number') globalParams.sustain = clamp(g.sustain, 0, 1);
+        if (typeof g.release === 'number') globalParams.release = clamp(g.release, 0.005, 10);
+        if (g.filterMode !== undefined) {
+          if (typeof g.filterMode === 'string') globalParams.filterMode = g.filterMode;
+          else globalParams.filterMode = g.filterMode === 0 ? 'off' : (g.filterMode === 2 ? 'highpass' : 'lowpass');
+        }
+        if (typeof g.filterCutoff === 'number') globalParams.filterCutoff = clamp(g.filterCutoff, 20, 20000);
+        if (typeof g.filterResonance === 'number') globalParams.filterResonance = clamp(g.filterResonance, 0.5, 10);
+        if (typeof g.velSensitivity === 'number') globalParams.velSensitivity = clamp(g.velSensitivity, 0, 1);
+        if (typeof g.velCurve === 'number') globalParams.velCurve = clamp(g.velCurve, -1, 1);
+        if (typeof g.outputGainDb === 'number') globalParams.outputGainDb = clamp(g.outputGainDb, -36, 12);
+
+        document.getElementById('filterModeSelect').value = globalParams.filterMode;
+        document.getElementById('gainSlider').value = globalParams.outputGainDb;
+        document.getElementById('gainVal').textContent = `${globalParams.outputGainDb > 0 ? '+' : ''}${globalParams.outputGainDb.toFixed(1)} dB`;
+      }
+
+      zones.length = 0;
+      let maxId = 0;
+      for (const zData of data.zones.slice(0, MAX_ZONES)) {
+        const lo = clamp(parseInt(zData.lowNote ?? 0, 10), 0, 127);
+        const hi = clamp(parseInt(zData.highNote ?? 127, 10), lo, 127);
+        const rt = clamp(parseInt(zData.rootNote ?? 60, 10), 0, 127);
+        const z = createZoneObj(lo, hi, rt, zData.name || 'Zona');
+        if (typeof zData.id === 'number') z.id = zData.id;
+        maxId = Math.max(maxId, z.id);
+        z.sampleIn = clamp(Number(zData.sampleIn ?? 0), 0, 0.998);
+        z.sampleOut = clamp(Number(zData.sampleOut ?? 1), z.sampleIn + MIN_REGION_SPAN, 1);
+        z.loopEnabled = Boolean(zData.loopEnabled);
+        z.loopCrossfade = clamp(Number(zData.loopCrossfade ?? 0.05), 0, 0.45);
+        z.reverse = Boolean(zData.reverse);
+        z.tune = clamp(Number(zData.tune ?? 0), -12, 12);
+        z.gainDb = clamp(Number(zData.gainDb ?? 0), -24, 12);
+
+        if (typeof zData.audioWavBase64 === 'string' && zData.audioWavBase64.length > 0) {
+          const decoded = await decodeWavBase64ToAudioBuffer(zData.audioWavBase64);
+          assignBufferToZone(z, decoded, z.name, false);
+        }
+        zones.push(z);
+      }
+      nextZoneId = maxId + 1;
+      selectedZoneIdx = clamp(parseInt(data.selectedIndex ?? 0, 10), 0, zones.length - 1);
+      document.getElementById('setNameInput').value = file.name.replace(/\.chromaset$|\.json$/i, '');
+
+      viewStart = 0.0; viewEnd = 1.0;
+      refreshZoneUi();
+      drawAdsr(); drawFilter(); drawVelCurve();
+      updateLiveVoices();
+      document.getElementById('fileStatus').textContent = `Set caricato: ${file.name} (${zones.length} zone)`;
+    } catch (err) {
+      document.getElementById('fileStatus').textContent = `Errore caricamento Set: ${file.name}`;
+    }
+  }
+
+  document.getElementById('saveSetBtn').addEventListener('click', saveSetToFile);
+  document.getElementById('loadSetBtn').addEventListener('click', () => document.getElementById('setFileInput').click());
+  document.getElementById('setFileInput').addEventListener('change', (e) => {
+    if (e.target.files[0]) loadSetFromFile(e.target.files[0]);
+    e.target.value = '';
+  });
 
   window.addEventListener('resize', () => { drawWaveform(); drawKeyzoneStrip(); drawAdsr(); drawFilter(); drawVelCurve(); });
 

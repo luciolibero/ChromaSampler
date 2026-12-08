@@ -634,6 +634,72 @@ void testMultiZoneSplitsAndLayers()
     }
 }
 
+void testSaveAndLoadSetFile()
+{
+    const juce::File setFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                   .getChildFile("chroma_portable_test.chromaset");
+    setFile.deleteFile();
+
+    {
+        ChromaSamplerAudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+
+        // Two in-memory samples (no disk path -> forces WAV Base64 embedding)
+        proc.setZoneSampleData(0, makeConstantSample(2400, 0.35f, 48000.0));
+        proc.setZoneRange(0, 24, 59);
+        proc.addZone();
+        proc.setZoneSampleData(1, makeConstantSample(2400, 0.65f, 48000.0));
+        proc.setZoneRange(1, 60, 96);
+        proc.setZoneGainDb(1, -3.5f);
+
+        auto setP = [&](const char* id, float v)
+        {
+            if (auto* p = proc.getAPVTS().getParameter(id))
+                p->setValueNotifyingHost(p->convertTo0to1(v));
+        };
+        setP(chroma::ParamIDs::sampleIn, 0.15f);
+        setP(chroma::ParamIDs::sampleOut, 0.85f);
+        setP(chroma::ParamIDs::loopEnabled, 1.0f);
+        setP(chroma::ParamIDs::reverse, 1.0f);
+        setP(chroma::ParamIDs::filterMode, 2.0f);
+        setP(chroma::ParamIDs::filterCutoff, 1800.0f);
+        setP(chroma::ParamIDs::velSensitivity, 0.55f);
+
+        juce::String err;
+        check(proc.saveSetToFile(setFile, err), "saveSetToFile succeeds");
+        check(setFile.existsAsFile() && setFile.getSize() > 100, "Saved .chromaset file exists and is non-empty");
+        check(setFile.loadFileAsString().contains("Lucio Ardito - Marco Bertoni"), "Set file contains author branding");
+    }
+
+    {
+        ChromaSamplerAudioProcessor loaded;
+        loaded.prepareToPlay(48000.0, 512);
+        juce::String err;
+        check(loaded.loadSetFromFile(setFile, err), "loadSetFromFile succeeds");
+
+        auto zs = loaded.getZonesSnapshot();
+        check(zs != nullptr && zs->size() == 2, "Loaded set restores 2 zones");
+        if (zs && zs->size() == 2)
+        {
+            check((*zs)[0].lowNote == 24 && (*zs)[0].highNote == 59, "Loaded Zone 0 range [24..59]");
+            check((*zs)[1].lowNote == 60 && (*zs)[1].highNote == 96, "Loaded Zone 1 range [60..96]");
+            checkNear((*zs)[1].sampleIn, 0.15f, 0.005f, "Loaded Zone 1 sampleIn");
+            checkNear((*zs)[1].sampleOut, 0.85f, 0.005f, "Loaded Zone 1 sampleOut");
+            check((*zs)[1].loopEnabled && (*zs)[1].reverse, "Loaded Zone 1 loop & reverse");
+            checkNear((*zs)[1].gainDb, -3.5f, 0.05f, "Loaded Zone 1 gainDb");
+            check((*zs)[0].hasValidSample() && (*zs)[0].sample->getNumSamples() == 2400, "Zone 0 embedded WAV decoded");
+            check((*zs)[1].hasValidSample() && (*zs)[1].sample->getNumSamples() == 2400, "Zone 1 embedded WAV decoded");
+        }
+
+        const auto snap = loaded.readCurrentParameters();
+        check(snap.filterMode == chroma::FilterMode::HighPass, "Loaded global filterMode restored");
+        checkNear(snap.filterCutoff, 1800.0f, 15.0f, "Loaded global filterCutoff restored");
+        checkNear(snap.velSensitivity, 0.55f, 0.01f, "Loaded global velSensitivity restored");
+    }
+
+    setFile.deleteFile();
+}
+
 } // namespace
 
 int main()
@@ -651,6 +717,7 @@ int main()
     testChromaticPitchAndPolyphony();
     testProcessorWavLoadAndStateRoundTrip();
     testMultiZoneSplitsAndLayers();
+    testSaveAndLoadSetFile();
 
     std::cout << "ChromaSamplerTests finished: " << gPassed << " passed, " << gFailed << " failed.\n";
     return (gFailed == 0) ? 0 : 1;

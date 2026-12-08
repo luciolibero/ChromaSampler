@@ -1,9 +1,13 @@
 # ChromaSampler (VST3 / AU / Standalone)
 
-Plugin campionatore cromatico polifonico sviluppato in **C++20** con **JUCE 8** e **CMake**, progettato per **macOS (AU + VST3)** e **Windows (VST3)**.
+**Lucio Ardito - Marco Bertoni**
+
+Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con **JUCE 8** e **CMake**, progettato per **macOS (AU + VST3)** e **Windows (VST3)**, con versione **Standalone Web offline**.
 
 ## Funzionalità principali
 
+- **Salvataggio e Richiamo Set (`.chromaset`)**:
+  - Pulsanti **Save Set** / **Load Set** per salvare e richiamare in qualsiasi momento l'intero schema multi-zona (tutte le zone, intervalli `LOW–HIGH`, `Root`, `In/Out`, `Loop`, `Reverse`, `ADSR`, `Filtro`, `Velocity` e campioni audio incorporati in WAV Base64 — **100% compatibile tra plugin C++ VST3/AU e Standalone HTML**).
 - **Multi-Zone Key Mapping (Split & Layer fino a 16 zone)**:
   - Carica più campioni audio in zone separate, ciascuna con il proprio intervallo di note **`LOW – HIGH`**, **`Root Note`**, **`Tune`**, **`Volume`**, **`In/Out`**, **`Loop + Crossfade`** e **`Reverse`**.
   - Barra **Keyzone interattiva** sopra la tastiera MIDI con colori distinti per zona e bordi sinistro/destro trascinabili per impostare gli intervalli a vista (supporta sia tastiera divisa in split sia layer sovrapposti).

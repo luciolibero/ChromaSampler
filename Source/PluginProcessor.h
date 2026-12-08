@@ -56,6 +56,10 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
+    // Portable Multi-Zone Set persistence (.chromaset JSON, cross-compatible with Standalone Web)
+    bool saveSetToFile(const juce::File& file, juce::String& errorMessage) const;
+    bool loadSetFromFile(const juce::File& file, juce::String& errorMessage);
+
     // Multi-zone management API (call from message thread)
     int addZone();
     bool removeZone(int index);

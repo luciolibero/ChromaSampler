@@ -96,18 +96,31 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
 
     // Header
     titleLabel.setText("CHROMA SAMPLER", juce::dontSendNotification);
-    titleLabel.setFont(juce::Font(juce::FontOptions(17.0f, juce::Font::bold)));
+    titleLabel.setFont(juce::Font(juce::FontOptions(16.0f, juce::Font::bold)));
     titleLabel.setColour(juce::Label::textColourId, chroma::Theme::textPrimary);
     addAndMakeVisible(titleLabel);
 
+    creditLabel.setText("Lucio Ardito - Marco Bertoni", juce::dontSendNotification);
+    creditLabel.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    creditLabel.setColour(juce::Label::textColourId, chroma::Theme::accentAmber);
+    addAndMakeVisible(creditLabel);
+
     fileInfoLabel.setText("No sample loaded", juce::dontSendNotification);
-    fileInfoLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
+    fileInfoLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
     fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::textSecondary);
     fileInfoLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(fileInfoLabel);
 
     loadButton.onClick = [this] { openSampleChooser(); };
     addAndMakeVisible(loadButton);
+
+    saveSetButton.setTooltip("Save complete multi-zone schema & settings (.chromaset)");
+    saveSetButton.onClick = [this] { openSaveSetChooser(); };
+    addAndMakeVisible(saveSetButton);
+
+    loadSetButton.setTooltip("Load saved multi-zone schema (.chromaset)");
+    loadSetButton.onClick = [this] { openLoadSetChooser(); };
+    addAndMakeVisible(loadSetButton);
 
     rootNoteLabel.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
     rootNoteLabel.setColour(juce::Label::textColourId, chroma::Theme::textSecondary);
@@ -342,6 +355,68 @@ void ChromaSamplerAudioProcessorEditor::openSampleChooser()
     });
 }
 
+void ChromaSamplerAudioProcessorEditor::openSaveSetChooser()
+{
+    fileChooser = std::make_unique<juce::FileChooser>(
+        "Salva Set ChromaSampler...",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("MySet.chromaset"),
+        "*.chromaset");
+
+    const auto chooserFlags = juce::FileBrowserComponent::saveMode
+                            | juce::FileBrowserComponent::canSelectFiles
+                            | juce::FileBrowserComponent::warnAboutOverwriting;
+    fileChooser->launchAsync(chooserFlags, [this](const juce::FileChooser& chooser)
+    {
+        auto file = chooser.getResult();
+        if (file == juce::File())
+            return;
+
+        if (!file.hasFileExtension(".chromaset"))
+            file = file.withFileExtension(".chromaset");
+
+        juce::String err;
+        if (audioProcessor.saveSetToFile(file, err))
+        {
+            fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::accentEmerald);
+            fileInfoLabel.setText("Set salvato: " + file.getFileName(), juce::dontSendNotification);
+        }
+        else
+        {
+            fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::accentRed);
+            fileInfoLabel.setText(err, juce::dontSendNotification);
+        }
+    });
+}
+
+void ChromaSamplerAudioProcessorEditor::openLoadSetChooser()
+{
+    fileChooser = std::make_unique<juce::FileChooser>(
+        "Carica Set ChromaSampler...",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),
+        "*.chromaset;*.json");
+
+    const auto chooserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+    fileChooser->launchAsync(chooserFlags, [this](const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+        if (!file.existsAsFile())
+            return;
+
+        juce::String err;
+        if (audioProcessor.loadSetFromFile(file, err))
+        {
+            refreshSampleDisplay();
+            fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::accentEmerald);
+            fileInfoLabel.setText("Set caricato: " + file.getFileName(), juce::dontSendNotification);
+        }
+        else
+        {
+            fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::accentRed);
+            fileInfoLabel.setText(err, juce::dontSendNotification);
+        }
+    });
+}
+
 void ChromaSamplerAudioProcessorEditor::handleSampleFileSelected(const juce::File& file)
 {
     juce::String error;
@@ -490,27 +565,32 @@ void ChromaSamplerAudioProcessorEditor::resized()
     auto area = getLocalBounds().reduced(10);
 
     // 1. Header bar
-    headerBounds = area.removeFromTop(58);
+    headerBounds = area.removeFromTop(64);
     {
         auto h = headerBounds.reduced(10, 4);
 
-        auto titleCol = h.removeFromLeft(240);
-        titleLabel.setBounds(titleCol.removeFromTop(24));
+        auto titleCol = h.removeFromLeft(250);
+        titleLabel.setBounds(titleCol.removeFromTop(20));
+        creditLabel.setBounds(titleCol.removeFromTop(16));
         fileInfoLabel.setBounds(titleCol);
 
         peakMeter.setBounds(h.removeFromRight(18).reduced(0, 4));
-        h.removeFromRight(8);
-        outputGainKnob.setBounds(h.removeFromRight(62));
+        h.removeFromRight(6);
+        outputGainKnob.setBounds(h.removeFromRight(60));
         h.removeFromRight(4);
-        tuneKnob.setBounds(h.removeFromRight(62));
-        h.removeFromRight(10);
+        tuneKnob.setBounds(h.removeFromRight(60));
+        h.removeFromRight(8);
 
-        auto rootCol = h.removeFromRight(116);
-        rootNoteLabel.setBounds(rootCol.removeFromLeft(38));
-        rootNoteBox.setBounds(rootCol.reduced(4, 9));
-        h.removeFromRight(10);
+        auto rootCol = h.removeFromRight(108);
+        rootNoteLabel.setBounds(rootCol.removeFromLeft(36));
+        rootNoteBox.setBounds(rootCol.reduced(3, 12));
+        h.removeFromRight(8);
 
-        loadButton.setBounds(h.removeFromRight(110).reduced(0, 9));
+        loadSetButton.setBounds(h.removeFromRight(72).reduced(0, 12));
+        h.removeFromRight(4);
+        saveSetButton.setBounds(h.removeFromRight(72).reduced(0, 12));
+        h.removeFromRight(6);
+        loadButton.setBounds(h.removeFromRight(96).reduced(0, 12));
     }
 
     area.removeFromTop(pad);

@@ -604,6 +604,252 @@ void ChromaSamplerAudioProcessor::setStateInformation(const void* data, int size
     }
 }
 
+bool ChromaSamplerAudioProcessor::saveSetToFile(const juce::File& file, juce::String& errorMessage) const
+{
+    auto rootObj = std::make_unique<juce::DynamicObject>();
+    rootObj->setProperty("format", "ChromaSamplerSet");
+    rootObj->setProperty("version", 1);
+    rootObj->setProperty("author", "Lucio Ardito - Marco Bertoni");
+    rootObj->setProperty("selectedIndex", selectedZoneIndex.load(std::memory_order_acquire));
+
+    const auto snap = readCurrentParameters();
+    auto globalObj = std::make_unique<juce::DynamicObject>();
+    globalObj->setProperty("attack", snap.attack);
+    globalObj->setProperty("decay", snap.decay);
+    globalObj->setProperty("sustain", snap.sustain);
+    globalObj->setProperty("release", snap.release);
+    globalObj->setProperty("filterMode", static_cast<int>(snap.filterMode));
+    globalObj->setProperty("filterCutoff", snap.filterCutoff);
+    globalObj->setProperty("filterResonance", snap.filterResonance);
+    globalObj->setProperty("velSensitivity", snap.velSensitivity);
+    globalObj->setProperty("velCurve", snap.velCurve);
+    globalObj->setProperty("outputGainDb", snap.outputGainDb);
+    rootObj->setProperty("global", juce::var(globalObj.release()));
+
+    juce::Array<juce::var> zonesArray;
+    if (auto zones = getZonesSnapshot())
+    {
+        juce::WavAudioFormat wavFormat;
+        constexpr int kMaxEmbedFrames = 48000 * 12; // embed WAV Base64 up to ~12s for cross-machine/web portability
+
+        for (const auto& z : *zones)
+        {
+            auto zObj = std::make_unique<juce::DynamicObject>();
+            zObj->setProperty("id", z.id);
+            zObj->setProperty("name", z.name);
+            zObj->setProperty("filePath", z.sample ? z.sample->filePath : juce::String());
+            zObj->setProperty("lowNote", z.lowNote);
+            zObj->setProperty("highNote", z.highNote);
+            zObj->setProperty("rootNote", z.rootNote);
+            zObj->setProperty("sampleIn", z.sampleIn);
+            zObj->setProperty("sampleOut", z.sampleOut);
+            zObj->setProperty("loopEnabled", z.loopEnabled);
+            zObj->setProperty("loopCrossfade", z.loopCrossfade);
+            zObj->setProperty("reverse", z.reverse);
+            zObj->setProperty("tune", z.tuneSemitones);
+            zObj->setProperty("gainDb", z.gainDb);
+
+            if (z.hasValidSample() && (z.sample->filePath.isEmpty() || z.sample->getNumSamples() <= kMaxEmbedFrames))
+            {
+                juce::MemoryBlock wavBytes;
+                {
+                    std::unique_ptr<juce::OutputStream> memOut = std::make_unique<juce::MemoryOutputStream>(wavBytes, false);
+                    juce::AudioFormatWriterOptions opts;
+                    opts = opts.withSampleRate(z.sample->sampleRate)
+                               .withNumChannels(z.sample->getNumChannels())
+                               .withBitsPerSample(16);
+                    if (auto writer = wavFormat.createWriterFor(memOut, opts))
+                        writer->writeFromAudioSampleBuffer(z.sample->buffer, 0, z.sample->getNumSamples());
+                }
+                if (wavBytes.getSize() > 0)
+                    zObj->setProperty("audioWavBase64", juce::Base64::toBase64(wavBytes.getData(), wavBytes.getSize()));
+            }
+
+            zonesArray.add(juce::var(zObj.release()));
+        }
+    }
+    rootObj->setProperty("zones", zonesArray);
+
+    const juce::String jsonText = juce::JSON::toString(juce::var(rootObj.release()), false);
+    if (!file.replaceWithText(jsonText))
+    {
+        errorMessage = "Impossibile scrivere il file Set: " + file.getFullPathName();
+        return false;
+    }
+
+    errorMessage.clear();
+    return true;
+}
+
+bool ChromaSamplerAudioProcessor::loadSetFromFile(const juce::File& file, juce::String& errorMessage)
+{
+    if (!file.existsAsFile())
+    {
+        errorMessage = "File Set non trovato: " + file.getFullPathName();
+        return false;
+    }
+
+    const juce::var parsed = juce::JSON::parse(file.loadFileAsString());
+    auto* rootObj = parsed.getDynamicObject();
+    if (rootObj == nullptr)
+    {
+        errorMessage = "File Set non valido (JSON corrotto): " + file.getFileName();
+        return false;
+    }
+
+    if (rootObj->getProperty("format").toString() != "ChromaSamplerSet")
+    {
+        errorMessage = "Formato file non riconosciuto: " + file.getFileName();
+        return false;
+    }
+
+    auto setApvtsPlain = [this](const char* id, float plainVal)
+    {
+        if (auto* p = apvts.getParameter(id))
+            p->setValueNotifyingHost(p->convertTo0to1(plainVal));
+    };
+
+    // Restore global parameters
+    if (auto* gObj = rootObj->getProperty("global").getDynamicObject())
+    {
+        auto readFloat = [&](const char* key, float fallback) {
+            return gObj->hasProperty(key) ? static_cast<float>(gObj->getProperty(key)) : fallback;
+        };
+
+        setApvtsPlain(chroma::ParamIDs::attack, readFloat("attack", 0.005f));
+        setApvtsPlain(chroma::ParamIDs::decay, readFloat("decay", 0.200f));
+        setApvtsPlain(chroma::ParamIDs::sustain, readFloat("sustain", 0.85f));
+        setApvtsPlain(chroma::ParamIDs::release, readFloat("release", 0.150f));
+
+        if (gObj->hasProperty("filterMode"))
+        {
+            const auto fmVar = gObj->getProperty("filterMode");
+            int modeIdx = 1;
+            if (fmVar.isString())
+            {
+                const auto s = fmVar.toString().toLowerCase();
+                if (s == "off") modeIdx = 0;
+                else if (s == "highpass") modeIdx = 2;
+                else modeIdx = 1;
+            }
+            else
+            {
+                modeIdx = std::clamp(static_cast<int>(fmVar), 0, 2);
+            }
+            setApvtsPlain(chroma::ParamIDs::filterMode, static_cast<float>(modeIdx));
+        }
+
+        setApvtsPlain(chroma::ParamIDs::filterCutoff, readFloat("filterCutoff", 20000.0f));
+        setApvtsPlain(chroma::ParamIDs::filterResonance, readFloat("filterResonance", 0.71f));
+        setApvtsPlain(chroma::ParamIDs::velSensitivity, readFloat("velSensitivity", 0.75f));
+        setApvtsPlain(chroma::ParamIDs::velCurve, readFloat("velCurve", 0.0f));
+        setApvtsPlain(chroma::ParamIDs::outputGain, readFloat("outputGainDb", 0.0f));
+    }
+
+    // Restore zones
+    const auto* zonesArr = rootObj->getProperty("zones").getArray();
+    if (zonesArr == nullptr || zonesArr->isEmpty())
+    {
+        errorMessage = "Il file Set non contiene alcuna zona.";
+        return false;
+    }
+
+    for (const auto& old : editableZones)
+        if (old.sample) retiredSamples.push_back(old.sample);
+    editableZones.clear();
+
+    int maxId = 0;
+    const int count = std::min(zonesArr->size(), kMaxZones);
+    for (int i = 0; i < count; ++i)
+    {
+        auto* zObj = (*zonesArr)[i].getDynamicObject();
+        if (zObj == nullptr)
+            continue;
+
+        chroma::SampleZone z;
+        z.id            = zObj->hasProperty("id") ? static_cast<int>(zObj->getProperty("id")) : (i + 1);
+        z.name          = zObj->hasProperty("name") ? zObj->getProperty("name").toString() : ("Zone " + juce::String(i + 1));
+        z.lowNote       = std::clamp(zObj->hasProperty("lowNote") ? static_cast<int>(zObj->getProperty("lowNote")) : 0, 0, 127);
+        z.highNote      = std::clamp(zObj->hasProperty("highNote") ? static_cast<int>(zObj->getProperty("highNote")) : 127, z.lowNote, 127);
+        z.rootNote      = std::clamp(zObj->hasProperty("rootNote") ? static_cast<int>(zObj->getProperty("rootNote")) : 60, 0, 127);
+        z.sampleIn      = std::clamp(zObj->hasProperty("sampleIn") ? static_cast<float>(zObj->getProperty("sampleIn")) : 0.0f, 0.0f, 1.0f);
+        z.sampleOut     = std::clamp(zObj->hasProperty("sampleOut") ? static_cast<float>(zObj->getProperty("sampleOut")) : 1.0f, 0.0f, 1.0f);
+        z.loopEnabled   = zObj->hasProperty("loopEnabled") ? static_cast<bool>(zObj->getProperty("loopEnabled")) : false;
+        z.loopCrossfade = std::clamp(zObj->hasProperty("loopCrossfade") ? static_cast<float>(zObj->getProperty("loopCrossfade")) : 0.05f, 0.0f, 0.45f);
+        z.reverse       = zObj->hasProperty("reverse") ? static_cast<bool>(zObj->getProperty("reverse")) : false;
+        z.tuneSemitones = std::clamp(zObj->hasProperty("tune") ? static_cast<float>(zObj->getProperty("tune")) : 0.0f, -12.0f, 12.0f);
+        z.gainDb        = std::clamp(zObj->hasProperty("gainDb") ? static_cast<float>(zObj->getProperty("gainDb")) : 0.0f, -24.0f, 12.0f);
+        maxId = std::max(maxId, z.id);
+
+        const juce::String filePath = zObj->getProperty("filePath").toString();
+        const juce::String audioB64 = zObj->getProperty("audioWavBase64").toString();
+
+        // 1. Try disk filePath first; 2. Fall back to embedded WAV Base64
+        bool loadedAudio = false;
+        if (filePath.isNotEmpty())
+        {
+            juce::File audioFile(filePath);
+            if (audioFile.existsAsFile())
+            {
+                std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(audioFile));
+                if (reader != nullptr && reader->lengthInSamples > 0 && reader->numChannels > 0 && reader->sampleRate > 0.0)
+                {
+                    const int frames = static_cast<int>(std::min<int64_t>(reader->lengthInSamples, kMaxSampleFrames));
+                    const int chs = std::min<int>(static_cast<int>(reader->numChannels), 2);
+                    auto data = std::make_shared<chroma::SampleBufferData>();
+                    data->buffer.setSize(chs, frames, false, true, true);
+                    data->sampleRate = reader->sampleRate;
+                    data->filePath = audioFile.getFullPathName();
+                    data->displayName = audioFile.getFileName();
+                    if (reader->read(&data->buffer, 0, frames, 0, true, chs > 1))
+                    {
+                        z.sample = std::move(data);
+                        loadedAudio = true;
+                    }
+                }
+            }
+        }
+
+        if (!loadedAudio && audioB64.isNotEmpty())
+        {
+            juce::MemoryOutputStream decoded;
+            if (juce::Base64::convertFromBase64(decoded, audioB64) && decoded.getDataSize() > 0)
+            {
+                auto memIn = std::make_unique<juce::MemoryInputStream>(decoded.getData(), decoded.getDataSize(), true);
+                std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(std::move(memIn)));
+                if (reader != nullptr && reader->lengthInSamples > 0 && reader->numChannels > 0 && reader->sampleRate > 0.0)
+                {
+                    const int frames = static_cast<int>(std::min<int64_t>(reader->lengthInSamples, kMaxSampleFrames));
+                    const int chs = std::min<int>(static_cast<int>(reader->numChannels), 2);
+                    auto data = std::make_shared<chroma::SampleBufferData>();
+                    data->buffer.setSize(chs, frames, false, true, true);
+                    data->sampleRate = reader->sampleRate;
+                    data->displayName = z.name + ".wav";
+                    if (reader->read(&data->buffer, 0, frames, 0, true, chs > 1))
+                        z.sample = std::move(data);
+                }
+            }
+        }
+
+        editableZones.push_back(std::move(z));
+    }
+
+    if (editableZones.empty())
+        editableZones.emplace_back();
+
+    nextZoneId = maxId + 1;
+    const int sel = std::clamp(static_cast<int>(rootObj->getProperty("selectedIndex")),
+                               0,
+                               static_cast<int>(editableZones.size()) - 1);
+    selectedZoneIndex.store(sel, std::memory_order_release);
+    publishZonesSnapshot();
+    syncSelectedZoneToApvts();
+    garbageCollectRetiredSamples();
+
+    errorMessage.clear();
+    return true;
+}
+
 juce::AudioProcessorEditor* ChromaSamplerAudioProcessor::createEditor()
 {
     return new ChromaSamplerAudioProcessorEditor(*this);

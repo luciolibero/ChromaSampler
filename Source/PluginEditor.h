@@ -51,6 +51,8 @@ private:
 
     void timerCallback() override;
     void openSampleChooser();
+    void openSaveSetChooser();
+    void openLoadSetChooser();
     void handleSampleFileSelected(const juce::File& file);
     void refreshSampleDisplay();
 
@@ -59,8 +61,11 @@ private:
 
     // Header controls
     juce::Label titleLabel;
+    juce::Label creditLabel;
     juce::Label fileInfoLabel;
     juce::TextButton loadButton { "Load Sample" };
+    juce::TextButton saveSetButton { "Save Set" };
+    juce::TextButton loadSetButton { "Load Set" };
     juce::Label rootNoteLabel { {}, "ROOT" };
     juce::ComboBox rootNoteBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootNoteAttachment;
