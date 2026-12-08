@@ -68,8 +68,8 @@ target_link_libraries(ChromaSamplerDSP PUBLIC
 # Plugin target
 juce_add_plugin(ChromaSampler
     PRODUCT_NAME "ChromaSampler"
-    COMPANY_NAME "Lucio Ardito - Marco Bertoni"
-    BUNDLE_ID "com.arditobertoni.chromasampler"
+    COMPANY_NAME "CQLab"
+    BUNDLE_ID "com.cqlab.chromasampler"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

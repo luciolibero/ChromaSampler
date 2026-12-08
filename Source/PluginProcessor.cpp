@@ -609,7 +609,7 @@ bool ChromaSamplerAudioProcessor::saveSetToFile(const juce::File& file, juce::St
     auto rootObj = std::make_unique<juce::DynamicObject>();
     rootObj->setProperty("format", "ChromaSamplerSet");
     rootObj->setProperty("version", 1);
-    rootObj->setProperty("author", "Lucio Ardito - Marco Bertoni");
+    rootObj->setProperty("author", "CQLab");
     rootObj->setProperty("selectedIndex", selectedZoneIndex.load(std::memory_order_acquire));
 
     const auto snap = readCurrentParameters();

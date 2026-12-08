@@ -668,7 +668,7 @@ void testSaveAndLoadSetFile()
         juce::String err;
         check(proc.saveSetToFile(setFile, err), "saveSetToFile succeeds");
         check(setFile.existsAsFile() && setFile.getSize() > 100, "Saved .chromaset file exists and is non-empty");
-        check(setFile.loadFileAsString().contains("Lucio Ardito - Marco Bertoni"), "Set file contains author branding");
+        check(setFile.loadFileAsString().contains("CQLab"), "Set file contains CQLab author branding");
     }
 
     {

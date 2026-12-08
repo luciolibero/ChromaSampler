@@ -1,6 +1,6 @@
 # ChromaSampler (VST3 / AU / Standalone)
 
-**Lucio Ardito - Marco Bertoni**
+**CQLab**
 
 Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con **JUCE 8** e **CMake**, progettato per **macOS (AU + VST3)** e **Windows (VST3)**, con versione **Standalone Web offline**.
 

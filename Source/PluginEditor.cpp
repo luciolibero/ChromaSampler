@@ -100,7 +100,7 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     titleLabel.setColour(juce::Label::textColourId, chroma::Theme::textPrimary);
     addAndMakeVisible(titleLabel);
 
-    creditLabel.setText("Lucio Ardito - Marco Bertoni", juce::dontSendNotification);
+    creditLabel.setText("CQLab", juce::dontSendNotification);
     creditLabel.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
     creditLabel.setColour(juce::Label::textColourId, chroma::Theme::accentAmber);
     addAndMakeVisible(creditLabel);
