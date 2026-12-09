@@ -1,0 +1,176 @@
+name: Release ChromaSampler (macOS / Windows / Linux / Web)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: macOS (AU + VST3 + Standalone)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          -DCHROMA_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run DSP Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Ad-hoc Sign & Package macOS Bundles
+        run: |
+          mkdir -p dist/ChromaSampler-macOS-AU-VST3-Standalone/AU
+          mkdir -p dist/ChromaSampler-macOS-AU-VST3-Standalone/VST3
+          mkdir -p dist/ChromaSampler-macOS-AU-VST3-Standalone/Standalone
+          cp -R build/ChromaSampler_artefacts/Release/AU/ChromaSampler.component dist/ChromaSampler-macOS-AU-VST3-Standalone/AU/
+          cp -R build/ChromaSampler_artefacts/Release/VST3/ChromaSampler.vst3 dist/ChromaSampler-macOS-AU-VST3-Standalone/VST3/
+          cp -R build/ChromaSampler_artefacts/Release/Standalone/ChromaSampler.app dist/ChromaSampler-macOS-AU-VST3-Standalone/Standalone/
+          codesign --force --deep --sign - dist/ChromaSampler-macOS-AU-VST3-Standalone/AU/ChromaSampler.component
+          codesign --force --deep --sign - dist/ChromaSampler-macOS-AU-VST3-Standalone/VST3/ChromaSampler.vst3
+          codesign --force --deep --sign - dist/ChromaSampler-macOS-AU-VST3-Standalone/Standalone/ChromaSampler.app
+          ditto -c -k --keepParent dist/ChromaSampler-macOS-AU-VST3-Standalone dist/ChromaSampler-macOS-AU-VST3-Standalone.zip
+
+      - name: Upload macOS Release Asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/ChromaSampler-macOS-AU-VST3-Standalone.zip
+
+  build-windows:
+    name: Windows (VST3 + Standalone)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -A x64 -DCHROMA_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run DSP Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package Windows Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/ChromaSampler-Windows-VST3-Standalone/VST3 | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/ChromaSampler-Windows-VST3-Standalone/Standalone | Out-Null
+          Copy-Item -Recurse build/ChromaSampler_artefacts/Release/VST3/ChromaSampler.vst3 dist/ChromaSampler-Windows-VST3-Standalone/VST3/
+          Copy-Item build/ChromaSampler_artefacts/Release/Standalone/ChromaSampler.exe dist/ChromaSampler-Windows-VST3-Standalone/Standalone/
+          Compress-Archive -Path dist/ChromaSampler-Windows-VST3-Standalone -DestinationPath dist/ChromaSampler-Windows-VST3-Standalone.zip -Force
+
+      - name: Upload Windows Release Asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/ChromaSampler-Windows-VST3-Standalone.zip
+
+  build-linux:
+    name: Linux (VST3 + Standalone)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Audio/GUI Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config zip \
+            libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libgl1-mesa-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+
+      - name: Configure CMake
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHROMA_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run DSP Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package Linux Zip
+        run: |
+          mkdir -p dist/ChromaSampler-Linux-VST3-Standalone
+          cp -r build/ChromaSampler_artefacts/Release/VST3 dist/ChromaSampler-Linux-VST3-Standalone/
+          cp -r build/ChromaSampler_artefacts/Release/Standalone dist/ChromaSampler-Linux-VST3-Standalone/
+          (cd dist && zip -qr ChromaSampler-Linux-VST3-Standalone.zip ChromaSampler-Linux-VST3-Standalone)
+
+      - name: Upload Linux Release Asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/ChromaSampler-Linux-VST3-Standalone.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download All Build Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        run: |
+          cat <<'EOF' > release-notes.md
+          # ChromaSampler (${TAG_NAME}) — CQLab
+
+          Campionatore cromatico multi-zona polifonico & controller MIDI master (**AU / VST3 / Standalone** per macOS, Windows, Linux + **Standalone Web offline**).
+
+          ## Funzionalità principali
+          - **Multi-Zone Key Mapping (fino a 16 zone)**: split e layer sovrapposti con barra **Keyzone** interattiva sopra la tastiera MIDI scorribile sull'intero intervallo **`C-2 .. G8` (`0–127`)**.
+          - **Routing MIDI OUT Multi-Zona & Multi-Dispositivo**: modalità per zona (`Solo Audio`, `Solo MIDI`, `Audio + MIDI`), porta MIDI OUT dedicata (`PORT`) con fallback automatico alla porta globale se offline, canale (`CH 1–16`), trasposizione (`TRANSP ±3 ottave`, `-36/+36 st`), `Program Change` (`PC` + `Send PC`), forwarding deduplicato di Sustain/PitchBend/ModWheel e pulsante **`PANIC`**.
+          - **Editing Campioni ad Alta Precisione**: forma d'onda zoomabile fino a 64x con minimap scroll, maniglie **`IN`/`OUT`**, **`LOOP`** con crossfade equal-power (`0%–45%`), **`REV`** (Reverse) e **`TUNE ±2 ottave`** (`-24/+24 st`).
+          - **Doppio Filtro Indipendente in Serie (`HP -> LP`)**: **`LP FILTER`** e **`HP FILTER`** separati (TPT SVF per voce), ciascuno con pulsante `ON/OFF`, `Cutoff` (`20 Hz – 20 kHz`), `Resonance (Q)` e grafico live dedicato.
+          - **Inviluppo ADSR & Curva Velocity**: anteprime grafiche live di ADSR e risposta velocity (`Soft / Linear / Hard`).
+          - **Indicatore RAM / Memoria Satura**: monitor live della RAM occupata dai campioni con avviso giallo (`>= 70%`) e rosso lampeggiante `MEMORIA SATURA!` (`>= 90%`).
+          - **Salvataggio & Richiamo Set (`.chromaset`)**: schema multi-zona portabile con campioni WAV incorporati, 100% compatibile tra plugin/app nativa e versione Web offline.
+
+          ## Download inclusi
+          - **macOS (Universal Apple Silicon + Intel, macOS 11+)**: `ChromaSampler-macOS-AU-VST3-Standalone.zip` (`AU`, `VST3`, `Standalone/ChromaSampler.app` firmati ad-hoc)
+          - **Windows (x64)**: `ChromaSampler-Windows-VST3-Standalone.zip` (`VST3` + `Standalone/ChromaSampler.exe`)
+          - **Linux (x64)**: `ChromaSampler-Linux-VST3-Standalone.zip` (`VST3` + `Standalone/ChromaSampler`)
+          - **Standalone Web offline**: `ChromaSampler-standalone.html` (zero installazione, Web Audio + Web MIDI)
+          - **Documentazione PDF**: `ChromaSampler-Panoramica.pdf` e `ChromaSampler-Specifiche-e-Limiti.pdf`
+
+          ---
+          **Supporta il progetto (CQLab) su Ko-fi**: https://ko-fi.com/lucio54341
+          EOF
+          sed -i "s/\${TAG_NAME}/${TAG_NAME}/g" release-notes.md
+
+          gh release create "${TAG_NAME}" \
+            --title "ChromaSampler ${TAG_NAME} (CQLab)" \
+            --notes-file release-notes.md \
+            release-assets/ChromaSampler-macOS-AU-VST3-Standalone.zip \
+            release-assets/ChromaSampler-Windows-VST3-Standalone.zip \
+            release-assets/ChromaSampler-Linux-VST3-Standalone.zip \
+            StandaloneWeb/ChromaSampler-standalone.html \
+            docs/ChromaSampler-Panoramica.pdf \
+            docs/ChromaSampler-Specifiche-e-Limiti.pdf
