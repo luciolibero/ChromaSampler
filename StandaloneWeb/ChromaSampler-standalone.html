@@ -645,7 +645,7 @@
       <div class="mini-knob-group">
         <div class="mini-ctrl">
           <label for="tuneSlider">TUNE</label>
-          <input id="tuneSlider" type="range" min="-12" max="12" step="0.05" value="0" />
+          <input id="tuneSlider" type="range" min="-24" max="24" step="0.05" value="0" />
           <span id="tuneVal">0.00 st</span>
         </div>
         <div class="mini-ctrl">
@@ -872,7 +872,7 @@
       outputMode: 'audio',       // 'audio' | 'midi' | 'both'
       midiOutDeviceName: '',     // '' = Global default MIDI OUT
       midiOutChannel: 1,         // 1..16
-      midiTranspose: 0,          // -24..+24
+      midiTranspose: 0,          // -36..+36
       midiProgram: -1,           // -1 = Off, 0..127
     };
   }
@@ -892,7 +892,7 @@
   const activeVoices = [];
   let lastHitVelocity = 0.8;
   let lastHitAlpha = 0.0;
-  let keyboardOctaveBase = 36; // 4 octaves visible: C1..C5 (36..84)
+  let keyboardOctaveBase = 24; // 6 octaves visible: C0..C6 (24..96)
   let pcKeyBaseMidi = 60;
   let viewStart = 0.0;
   let viewEnd = 1.0;
@@ -1699,8 +1699,8 @@
       `IN: ${formatTime(z.sampleIn * dur)}  |  OUT: ${formatTime(z.sampleOut * dur)}  |  LEN: ${formatTime(Math.max(0, (z.sampleOut - z.sampleIn) * dur))}`;
   }
 
-  // Interactive Keyzone Strip aligned with the 4-octave keyboard [keyboardOctaveBase .. keyboardOctaveBase + 48]
-  const KBD_SPAN = 48; // 4 octaves visible!
+  // Interactive Keyzone Strip aligned with the 6-octave keyboard [keyboardOctaveBase .. keyboardOctaveBase + 72]
+  const KBD_SPAN = 72; // 6 octaves visible (e.g. C0..C6)!
   function kbdNoteToX(note, w) {
     return ((note - keyboardOctaveBase) / (KBD_SPAN + 1)) * w;
   }
@@ -1934,7 +1934,7 @@
     document.getElementById('zoneModeSelect').value = z.outputMode || 'audio';
     refreshZoneMidiPortSelect(z.midiOutDeviceName || '');
     document.getElementById('zoneMidiChSelect').value = String(clamp(z.midiOutChannel || 1, 1, 16));
-    document.getElementById('zoneMidiTranspSelect').value = String(clamp(z.midiTranspose || 0, -24, 24));
+    document.getElementById('zoneMidiTranspSelect').value = String(clamp(z.midiTranspose || 0, -36, 36));
     document.getElementById('zoneMidiPcSelect').value = String(clamp(z.midiProgram ?? -1, -1, 127));
     document.getElementById('zoneMidiPortSelect').disabled = !midiActive;
     document.getElementById('zoneMidiChSelect').disabled = !midiActive;
@@ -2006,15 +2006,17 @@
   }
 
   const zoneMidiTranspSel = document.getElementById('zoneMidiTranspSelect');
-  for (let st = -24; st <= 24; st++) {
+  for (let st = -36; st <= 36; st++) {
     const opt = document.createElement('option');
     opt.value = String(st);
     let lbl = `${st > 0 ? '+' : ''}${st} st`;
-    if (st === -24) lbl = '-24 (-2 Oct)';
+    if (st === -36) lbl = '-36 (-3 Oct)';
+    else if (st === -24) lbl = '-24 (-2 Oct)';
     else if (st === -12) lbl = '-12 (-1 Oct)';
     else if (st === 0) lbl = '0 st';
     else if (st === 12) lbl = '+12 (+1 Oct)';
     else if (st === 24) lbl = '+24 (+2 Oct)';
+    else if (st === 36) lbl = '+36 (+3 Oct)';
     opt.textContent = lbl;
     zoneMidiTranspSel.appendChild(opt);
   }
@@ -2048,7 +2050,7 @@
     refreshZoneUi();
   });
   zoneMidiTranspSel.addEventListener('change', (e) => {
-    currentZone().midiTranspose = clamp(parseInt(e.target.value, 10) || 0, -24, 24);
+    currentZone().midiTranspose = clamp(parseInt(e.target.value, 10) || 0, -36, 36);
     refreshZoneUi();
   });
   zoneMidiPcSel.addEventListener('change', (e) => {
@@ -2247,14 +2249,14 @@
   pcVel.addEventListener('input', () => { document.getElementById('pcVelVal').textContent = pcVel.value; });
 
   document.getElementById('octDownBtn').addEventListener('click', () => {
-    pcKeyBaseMidi = Math.max(24, pcKeyBaseMidi - 12);
-    keyboardOctaveBase = clamp(pcKeyBaseMidi - 24, 12, 72);
+    pcKeyBaseMidi = Math.max(12, pcKeyBaseMidi - 12);
+    keyboardOctaveBase = clamp(pcKeyBaseMidi - 36, 0, 55);
     document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
     drawKeyzoneStrip(); renderKeyboard();
   });
   document.getElementById('octUpBtn').addEventListener('click', () => {
-    pcKeyBaseMidi = Math.min(84, pcKeyBaseMidi + 12);
-    keyboardOctaveBase = clamp(pcKeyBaseMidi - 24, 12, 72);
+    pcKeyBaseMidi = Math.min(96, pcKeyBaseMidi + 12);
+    keyboardOctaveBase = clamp(pcKeyBaseMidi - 36, 0, 55);
     document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
     drawKeyzoneStrip(); renderKeyboard();
   });
@@ -2518,7 +2520,7 @@
           outputMode: z.outputMode || 'audio',
           midiOutDeviceName: z.midiOutDeviceName || '',
           midiOutChannel: clamp(z.midiOutChannel || 1, 1, 16),
-          midiTranspose: clamp(z.midiTranspose || 0, -24, 24),
+          midiTranspose: clamp(z.midiTranspose || 0, -36, 36),
           midiProgram: clamp(z.midiProgram ?? -1, -1, 127),
         };
         if (z.sampleBuffer) {
@@ -2586,13 +2588,13 @@
         z.loopEnabled = Boolean(zData.loopEnabled);
         z.loopCrossfade = clamp(Number(zData.loopCrossfade ?? 0.05), 0, 0.45);
         z.reverse = Boolean(zData.reverse);
-        z.tune = clamp(Number(zData.tune ?? 0), -12, 12);
+        z.tune = clamp(Number(zData.tune ?? 0), -24, 24);
         z.gainDb = clamp(Number(zData.gainDb ?? 0), -24, 12);
         const om = String(zData.outputMode ?? 'audio').toLowerCase();
         z.outputMode = (om === 'midi' || om === '1') ? 'midi' : ((om === 'both' || om === '2') ? 'both' : 'audio');
         z.midiOutDeviceName = typeof zData.midiOutDeviceName === 'string' ? zData.midiOutDeviceName : '';
         z.midiOutChannel = clamp(parseInt(zData.midiOutChannel ?? 1, 10) || 1, 1, 16);
-        z.midiTranspose = clamp(parseInt(zData.midiTranspose ?? 0, 10) || 0, -24, 24);
+        z.midiTranspose = clamp(parseInt(zData.midiTranspose ?? 0, 10) || 0, -36, 36);
         z.midiProgram = clamp(zData.midiProgram !== undefined ? parseInt(zData.midiProgram, 10) : -1, -1, 127);
 
         if (typeof zData.audioWavBase64 === 'string' && zData.audioWavBase64.length > 0) {

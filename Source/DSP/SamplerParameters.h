@@ -219,7 +219,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { ParamIDs::tune, 1 },
         "Tune",
-        juce::NormalisableRange<float>(-12.0f, 12.0f, 0.01f),
+        juce::NormalisableRange<float>(-24.0f, 24.0f, 0.01f),
         0.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) {
             return (value > 0.0f ? "+" : "") + juce::String(value, 2) + " st";

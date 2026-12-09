@@ -790,9 +790,16 @@ void testPerZoneMidiOutRoutingAndPanic()
                   "Solo MIDI emits Ch 3, transposed note 90+12=102, original velocity 95");
         }
 
-        // Anti-stuck-note test: change transpose and channel WHILE note 90 is held!
-        proc.setZoneMidiTranspose(1, -24);
+        // Anti-stuck-note test: change transpose (-36 = -3 Oct) and channel WHILE note 90 is held!
+        proc.setZoneMidiTranspose(1, -36);
         proc.setZoneMidiOutChannel(1, 9);
+        {
+            auto zs = proc.getZonesSnapshot();
+            check(zs != nullptr && (*zs)[1].midiTranspose == -36, "Per-zone MIDI transpose supports -36 st (-3 Oct)");
+            proc.setZoneMidiTranspose(1, 48);
+            zs = proc.getZonesSnapshot();
+            check(zs != nullptr && (*zs)[1].midiTranspose == 36, "Per-zone MIDI transpose clamps upper bound to +36 st (+3 Oct)");
+        }
 
         juce::MidiBuffer midiOff;
         midiOff.addEvent(juce::MidiMessage::noteOff(1, 90, static_cast<uint8_t>(0)), 0);

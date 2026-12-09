@@ -390,21 +390,23 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     };
     addAndMakeVisible(zoneMidiChBox);
 
-    for (int st = -24; st <= 24; ++st)
+    for (int st = -36; st <= 36; ++st)
     {
         juce::String lbl = (st > 0 ? "+" : "") + juce::String(st) + " st";
-        if (st == -24) lbl = "-24 (-2 Oct)";
+        if (st == -36) lbl = "-36 (-3 Oct)";
+        else if (st == -24) lbl = "-24 (-2 Oct)";
         else if (st == -12) lbl = "-12 (-1 Oct)";
         else if (st == 0) lbl = "0 st";
         else if (st == 12) lbl = "+12 (+1 Oct)";
         else if (st == 24) lbl = "+24 (+2 Oct)";
-        zoneMidiTranspBox.addItem(lbl, st + 25); // IDs 1..49
+        else if (st == 36) lbl = "+36 (+3 Oct)";
+        zoneMidiTranspBox.addItem(lbl, st + 37); // IDs 1..73
     }
-    zoneMidiTranspBox.setTooltip("Trasposizione MIDI in uscita per questa zona (-24/+24 semitoni)");
+    zoneMidiTranspBox.setTooltip("Trasposizione MIDI in uscita per questa zona (-36/+36 semitoni, ±3 ottave)");
     zoneMidiTranspBox.onChange = [this]
     {
         if (isUpdatingZoneUi) return;
-        const int st = zoneMidiTranspBox.getSelectedId() - 25;
+        const int st = zoneMidiTranspBox.getSelectedId() - 37;
         audioProcessor.setZoneMidiTranspose(audioProcessor.getSelectedZoneIndex(), st);
     };
     addAndMakeVisible(zoneMidiTranspBox);
@@ -514,12 +516,12 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(velSensitivityKnob);
     addAndMakeVisible(velCurveKnob);
 
-    // Keyzone visual bar + MIDI keyboard
-    keyzoneBar.setDisplayRange(36, 96);
+    // Keyzone visual bar + MIDI keyboard (7 octaves: C0..C7 = MIDI 24..108)
+    keyzoneBar.setDisplayRange(24, 108);
     addAndMakeVisible(keyzoneBar);
 
-    midiKeyboard.setAvailableRange(36, 96);
-    midiKeyboard.setLowestVisibleKey(36);
+    midiKeyboard.setAvailableRange(24, 108);
+    midiKeyboard.setLowestVisibleKey(24);
     midiKeyboard.setKeyWidth(18.0f);
     midiKeyboard.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xffdce2ec));
     midiKeyboard.setColour(juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour(0xff1b2029));
@@ -698,7 +700,7 @@ void ChromaSamplerAudioProcessorEditor::refreshSampleDisplay()
             zoneModeBox.setSelectedId(modeId, juce::dontSendNotification);
             refreshZoneMidiPortBox(z.midiOutDeviceName);
             zoneMidiChBox.setSelectedId(std::clamp(z.midiOutChannel, 1, 16), juce::dontSendNotification);
-            zoneMidiTranspBox.setSelectedId(std::clamp(z.midiTranspose, -24, 24) + 25, juce::dontSendNotification);
+            zoneMidiTranspBox.setSelectedId(std::clamp(z.midiTranspose, -36, 36) + 37, juce::dontSendNotification);
             zoneMidiPcBox.setSelectedId(std::clamp(z.midiProgram, -1, 127) + 2, juce::dontSendNotification);
 
             const bool midiActive = z.sendsMidiOut();
@@ -996,8 +998,9 @@ void ChromaSamplerAudioProcessorEditor::resized()
 
     area.removeFromTop(pad);
 
-    // 5. Reserve bottom MIDI keyboard + KeyzoneBar right above it
+    // 5. Reserve bottom MIDI keyboard (7 octaves C0..C7 = 50 white keys) + KeyzoneBar right above it
     auto keyboardArea = area.removeFromBottom(58);
+    midiKeyboard.setKeyWidth(std::max(12.0f, static_cast<float>(keyboardArea.getWidth()) / 50.0f));
     midiKeyboard.setBounds(keyboardArea);
     area.removeFromBottom(4);
     keyzoneBar.setBounds(area.removeFromBottom(24));

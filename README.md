@@ -9,7 +9,7 @@ Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con 
 - **Routing MIDI Multi-Zona & Multi-Dispositivo (`MIDI IN` / `MIDI OUT` / `PANIC`)**:
   - **3 modalità per ogni singola zona (`MODE`)**: **`Solo Audio`** (campione interno), **`Solo MIDI`** (pilota solo hardware/synth esterni nell'intervallo `LOW–HIGH`, senza caricare campioni) e **`Audio + MIDI`** (suona in layer campione interno + synth esterno).
   - **Porta MIDI OUT globale + override per zona (`PORT`) e Canale dedicato (`CH 1–16`)**: pilota uno o più synth/expander USB contemporaneamente su zone diverse; se uno strumento salvato in un `.chromaset` non è collegato, la zona effettua automaticamente il fallback alla porta MIDI OUT globale.
-  - **Trasposizione (`TRANSP`: `-24/+24` semitoni) e Program Change (`PC`: `Off` o `0–127`)**: inviato automaticamente al caricamento del Set e richiamabile al volo con **`Send PC`**.
+  - **Trasposizione (`TRANSP`: `-36/+36` semitoni, ±3 ottave) e Program Change (`PC`: `Off` o `0–127`)**: inviato automaticamente al caricamento del Set e richiamabile al volo con **`Send PC`**.
   - **Sicurezza Live**: velocity originale (`1–127`), inoltro deduplicato di Sustain (`CC64`), Pitch Bend e Mod Wheel (`CC1`), tracking anti-note incastrate su cambi live e pulsante **`PANIC`** (silenzia subito audio e invia `Sustain Off` + `All Notes Off` su tutte le porte MIDI OUT).
 - **Indicatore di Memoria Satura (`RAM` Meter)**:
   - Barra live in tempo reale della memoria RAM occupata dai campioni audio rispetto al budget consigliato (`512 MB` desktop, `256 MB` mobile in Standalone Web), con 3 stati visivi: **verde** normale (`< 70%`), **ambra `RAM ALTA`** (`>= 70%`) e **rosso lampeggiante `MEMORIA SATURA!`** (`>= 90%`).
@@ -17,7 +17,7 @@ Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con 
   - Pulsanti **Save Set** / **Load Set** per salvare e richiamare in qualsiasi momento l'intero schema multi-zona (tutte le zone, intervalli `LOW–HIGH`, `Root`, `In/Out`, `Loop`, `Reverse`, `ADSR`, `Filtro`, `Velocity`, **routing MIDI OUT per zona** e campioni audio incorporati in WAV Base64 — **100% compatibile tra plugin C++ VST3/AU e Standalone HTML**).
 - **Multi-Zone Key Mapping (Split & Layer fino a 16 zone)**:
   - Carica più campioni audio in zone separate, ciascuna con il proprio intervallo di note **`LOW – HIGH`**, **`Root Note`**, **`Tune`**, **`Volume`**, **`In/Out`**, **`Loop + Crossfade`** e **`Reverse`**.
-  - Barra **Keyzone interattiva** sopra la tastiera MIDI con colori distinti per zona e bordi sinistro/destro trascinabili per impostare gli intervalli a vista (supporta sia tastiera divisa in split sia layer sovrapposti).
+  - Barra **Keyzone interattiva** sopra la tastiera MIDI (`C0–C7` su plugin/app nativa, `C0–C6` estendibile con `-8va/+8va` su Standalone Web) con colori distinti per zona e bordi sinistro/destro trascinabili per impostare gli intervalli a vista (supporta sia tastiera divisa in split sia layer sovrapposti).
 - **Caricamento campioni audio**: supporta **WAV, AIFF, FLAC, MP3 e OGG** tramite drag & drop diretto sulla forma d'onda oppure tramite pulsante **Load Sample**.
 - **Versione Standalone Web offline**: `StandaloneWeb/ChromaSampler-standalone.html` (Web Audio + Web MIDI, zero installazione).
 - **Editing In / Out interattivo con Zoom e Scroll**:
@@ -37,7 +37,7 @@ Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con 
   - **Curve** (`Soft` / `Linear` / `Hard`): modella la curva di risposta della velocity con visualizzazione grafica in tempo reale e indicatore animato dell'ultima nota suonata.
 - **Motore audio cromatico polifonico (16 voci)**:
   - Interpolazione cubica **Catmull-Rom** per pitch-shifting pulito su tutta la tastiera.
-  - Controlli di **Root Note** (es. `C3`), **Tune** (±12 semitoni), **Output Gain** e meter stereo L/R.
+  - Controlli di **Root Note** (es. `C3`), **Tune** (±24 semitoni, ±2 ottave), **Output Gain** e meter stereo L/R.
   - Supporto **Sustain Pedal (CC64)**, **Pitch Bend (±2 semitoni)** e tastiera MIDI integrata nell'interfaccia.
   - Salvataggio automatico dei parametri e del percorso del campione nello stato della DAW.
 

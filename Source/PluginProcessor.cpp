@@ -582,13 +582,13 @@ void ChromaSamplerAudioProcessor::setZoneMidiOutChannel(int index, int channel1T
     publishZonesSnapshot();
 }
 
-void ChromaSamplerAudioProcessor::setZoneMidiTranspose(int index, int semitonesMinus24ToPlus24)
+void ChromaSamplerAudioProcessor::setZoneMidiTranspose(int index, int semitonesMinus36ToPlus36)
 {
     if (index < 0 || index >= static_cast<int>(editableZones.size()))
         return;
 
     auto& zone = editableZones[static_cast<size_t>(index)];
-    const int clamped = std::clamp(semitonesMinus24ToPlus24, -24, 24);
+    const int clamped = std::clamp(semitonesMinus36ToPlus36, -36, 36);
     if (zone.midiTranspose == clamped)
         return;
 
@@ -1144,12 +1144,12 @@ void ChromaSamplerAudioProcessor::setStateInformation(const void* data, int size
             z.loopEnabled       = static_cast<bool>(zt.getProperty("loopEnabled", false));
             z.loopCrossfade     = std::clamp(static_cast<float>(zt.getProperty("loopCrossfade", 0.05f)), 0.0f, 0.45f);
             z.reverse           = static_cast<bool>(zt.getProperty("reverse", false));
-            z.tuneSemitones     = std::clamp(static_cast<float>(zt.getProperty("tune", 0.0f)), -12.0f, 12.0f);
+            z.tuneSemitones     = std::clamp(static_cast<float>(zt.getProperty("tune", 0.0f)), -24.0f, 24.0f);
             z.gainDb            = std::clamp(static_cast<float>(zt.getProperty("gainDb", 0.0f)), -24.0f, 12.0f);
             z.outputMode        = chroma::zoneOutputModeFromString(zt.getProperty("outputMode", "audio").toString());
             z.midiOutDeviceName = zt.getProperty("midiOutDeviceName", "").toString();
             z.midiOutChannel    = std::clamp(static_cast<int>(zt.getProperty("midiOutChannel", 1)), 1, 16);
-            z.midiTranspose     = std::clamp(static_cast<int>(zt.getProperty("midiTranspose", 0)), -24, 24);
+            z.midiTranspose     = std::clamp(static_cast<int>(zt.getProperty("midiTranspose", 0)), -36, 36);
             z.midiProgram       = std::clamp(static_cast<int>(zt.getProperty("midiProgram", -1)), -1, 127);
             maxId = std::max(maxId, z.id);
 
@@ -1385,12 +1385,12 @@ bool ChromaSamplerAudioProcessor::loadSetFromFile(const juce::File& file, juce::
         z.loopEnabled       = zObj->hasProperty("loopEnabled") ? static_cast<bool>(zObj->getProperty("loopEnabled")) : false;
         z.loopCrossfade     = std::clamp(zObj->hasProperty("loopCrossfade") ? static_cast<float>(zObj->getProperty("loopCrossfade")) : 0.05f, 0.0f, 0.45f);
         z.reverse           = zObj->hasProperty("reverse") ? static_cast<bool>(zObj->getProperty("reverse")) : false;
-        z.tuneSemitones     = std::clamp(zObj->hasProperty("tune") ? static_cast<float>(zObj->getProperty("tune")) : 0.0f, -12.0f, 12.0f);
+        z.tuneSemitones     = std::clamp(zObj->hasProperty("tune") ? static_cast<float>(zObj->getProperty("tune")) : 0.0f, -24.0f, 24.0f);
         z.gainDb            = std::clamp(zObj->hasProperty("gainDb") ? static_cast<float>(zObj->getProperty("gainDb")) : 0.0f, -24.0f, 12.0f);
         z.outputMode        = zObj->hasProperty("outputMode") ? chroma::zoneOutputModeFromString(zObj->getProperty("outputMode").toString()) : chroma::ZoneOutputMode::AudioOnly;
         z.midiOutDeviceName = zObj->hasProperty("midiOutDeviceName") ? zObj->getProperty("midiOutDeviceName").toString() : juce::String();
         z.midiOutChannel    = std::clamp(zObj->hasProperty("midiOutChannel") ? static_cast<int>(zObj->getProperty("midiOutChannel")) : 1, 1, 16);
-        z.midiTranspose     = std::clamp(zObj->hasProperty("midiTranspose") ? static_cast<int>(zObj->getProperty("midiTranspose")) : 0, -24, 24);
+        z.midiTranspose     = std::clamp(zObj->hasProperty("midiTranspose") ? static_cast<int>(zObj->getProperty("midiTranspose")) : 0, -36, 36);
         z.midiProgram       = std::clamp(zObj->hasProperty("midiProgram") ? static_cast<int>(zObj->getProperty("midiProgram")) : -1, -1, 127);
         maxId = std::max(maxId, z.id);
 

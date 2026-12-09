@@ -79,7 +79,7 @@ public:
     void setZoneOutputMode(int index, chroma::ZoneOutputMode mode);
     void setZoneMidiOutDeviceName(int index, const juce::String& deviceName);
     void setZoneMidiOutChannel(int index, int channel1To16);
-    void setZoneMidiTranspose(int index, int semitonesMinus24ToPlus24);
+    void setZoneMidiTranspose(int index, int semitonesMinus36ToPlus36);
     void setZoneMidiProgram(int index, int programMinus1To127);
 
     bool loadSampleForZone(int index,

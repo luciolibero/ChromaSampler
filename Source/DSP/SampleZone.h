@@ -58,7 +58,7 @@ struct SampleZone
     bool  loopEnabled   = false;
     float loopCrossfade = 0.05f;  // [0.0, 0.45]
     bool  reverse       = false;
-    float tuneSemitones = 0.0f;   // [-12.0, +12.0]
+    float tuneSemitones = 0.0f;   // [-24.0, +24.0]
     float gainDb        = 0.0f;   // [-24.0, +12.0]
 
     // Per-zone external MIDI OUT routing
@@ -66,7 +66,7 @@ struct SampleZone
     juce::String midiOutDeviceName; // empty = use global MIDI OUT device
     int midiOutSlot    = 0;         // resolved runtime port slot (0 = global, 1..16 = per-zone port)
     int midiOutChannel = 1;         // [1, 16]
-    int midiTranspose  = 0;         // [-24, +24] semitones
+    int midiTranspose  = 0;         // [-36, +36] semitones
     int midiProgram    = -1;        // -1 = Off, [0, 127] = Program Change
 
     bool containsNote(int midiNote) const noexcept
