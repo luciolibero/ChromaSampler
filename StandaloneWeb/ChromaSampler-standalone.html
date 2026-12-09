@@ -549,6 +549,67 @@
       background: rgba(239, 68, 68, 0.32);
     }
   }
+
+  .btn.panic {
+    background: rgba(239, 68, 68, 0.22);
+    border-color: rgba(239, 68, 68, 0.7);
+    color: #fecaca;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .btn.panic:hover {
+    background: rgba(239, 68, 68, 0.38);
+    border-color: var(--red);
+  }
+
+  .zone-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .zone-top-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .zone-midi-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 7px;
+    border-top: 1px solid rgba(43, 49, 62, 0.85);
+  }
+
+  .zone-midi-row select {
+    max-width: 205px;
+    text-overflow: ellipsis;
+  }
+
+  .zone-midi-row select:disabled,
+  .zone-midi-row button:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  .zone-midi-badge {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.18);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: var(--cyan);
+  }
+  .zone-midi-badge.both {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: var(--amber);
+  }
 </style>
 </head>
 <body>
@@ -610,13 +671,10 @@
       </div>
       <div class="inline-ctrl">
         MIDI OUT
-        <select id="midiOutSelect" title="Apparecchio MIDI esterno da pilotare"></select>
-      </div>
-      <div class="inline-ctrl">
-        CH
-        <select id="midiOutChSelect" title="Canale MIDI di uscita (1-16)"></select>
+        <select id="midiOutSelect" title="Apparecchio MIDI OUT globale (default per le zone impostate su Globale)"></select>
       </div>
       <button id="scanMidiBtn" class="btn sm" title="Aggiorna lista apparecchi MIDI collegati">Scan</button>
+      <button id="panicBtn" class="btn sm panic" title="PANIC: silenzia subito audio e invia Sustain Off + All Notes Off su tutte le porte MIDI OUT">PANIC</button>
       <span id="midiPill" class="midi-pill" title="Stato Web MIDI">MIDI: —</span>
     </div>
     <div id="memGauge" class="mem-gauge" title="Memoria RAM occupata dai campioni audio (avviso >= 70%, MEMORIA SATURA >= 90%)">
@@ -625,27 +683,57 @@
     </div>
   </div>
 
-  <!-- MULTI-ZONE BAR -->
+  <!-- MULTI-ZONE BAR (Row 1: Zones & Range, Row 2: Per-Zone MIDI OUT) -->
   <div class="zone-bar">
-    <div class="zone-chips">
-      <div id="zoneChipsContainer" class="zone-chips"></div>
-      <button id="addZoneBtn" class="btn sm primary" title="Aggiungi una nuova zona con il suo intervallo di note">+ Nuova Zona</button>
-      <button id="delZoneBtn" class="btn sm" title="Elimina la zona selezionata">Elimina</button>
+    <div class="zone-top-row">
+      <div class="zone-chips">
+        <div id="zoneChipsContainer" class="zone-chips"></div>
+        <button id="addZoneBtn" class="btn sm primary" title="Aggiungi una nuova zona con il suo intervallo di note">+ Nuova Zona</button>
+        <button id="delZoneBtn" class="btn sm" title="Elimina la zona selezionata">Elimina</button>
+      </div>
+      <div class="zone-range-ctrls">
+        <div class="inline-ctrl">
+          DA (LOW)
+          <select id="lowNoteSelect" title="Nota MIDI minima della zona"></select>
+        </div>
+        <div class="inline-ctrl">
+          A (HIGH)
+          <select id="highNoteSelect" title="Nota MIDI massima della zona"></select>
+        </div>
+        <div class="inline-ctrl">
+          VOL ZONA
+          <input id="zoneGainSlider" type="range" min="-24" max="12" step="0.1" value="0" style="width:74px;accent-color:var(--amber)" />
+          <span id="zoneGainVal" style="min-width:46px;font-family:monospace;color:var(--text)">0.0 dB</span>
+        </div>
+      </div>
     </div>
-    <div class="zone-range-ctrls">
+
+    <div class="zone-midi-row">
       <div class="inline-ctrl">
-        DA (LOW)
-        <select id="lowNoteSelect" title="Nota MIDI minima della zona"></select>
+        MODE
+        <select id="zoneModeSelect" title="Modalità uscita zona: Solo Audio, Solo MIDI (hardware esterno) o Audio + MIDI">
+          <option value="audio">Solo Audio</option>
+          <option value="midi">Solo MIDI</option>
+          <option value="both">Audio + MIDI</option>
+        </select>
       </div>
       <div class="inline-ctrl">
-        A (HIGH)
-        <select id="highNoteSelect" title="Nota MIDI massima della zona"></select>
+        PORT
+        <select id="zoneMidiPortSelect" title="Dispositivo MIDI OUT per questa zona (Globale usa la porta selezionata in alto)"></select>
       </div>
       <div class="inline-ctrl">
-        VOL ZONA
-        <input id="zoneGainSlider" type="range" min="-24" max="12" step="0.1" value="0" style="width:74px;accent-color:var(--amber)" />
-        <span id="zoneGainVal" style="min-width:46px;font-family:monospace;color:var(--text)">0.0 dB</span>
+        CH
+        <select id="zoneMidiChSelect" title="Canale MIDI OUT (1-16) per questa zona"></select>
       </div>
+      <div class="inline-ctrl">
+        TRANSP
+        <select id="zoneMidiTranspSelect" title="Trasposizione MIDI in uscita per questa zona (-24/+24 semitoni)"></select>
+      </div>
+      <div class="inline-ctrl">
+        PC
+        <select id="zoneMidiPcSelect" title="Program Change (0-127) inviato automaticamente al caricamento del Set"></select>
+      </div>
+      <button id="sendZonePcBtn" class="btn sm" title="Invia subito il Program Change impostato per questa zona">Send PC</button>
     </div>
   </div>
 
@@ -781,6 +869,11 @@
       reverse: false,
       tune: 0.0,
       gainDb: 0.0,
+      outputMode: 'audio',       // 'audio' | 'midi' | 'both'
+      midiOutDeviceName: '',     // '' = Global default MIDI OUT
+      midiOutChannel: 1,         // 1..16
+      midiTranspose: 0,          // -24..+24
+      midiProgram: -1,           // -1 = Off, 0..127
     };
   }
 
@@ -882,35 +975,133 @@
   }
 
   // =========================================================================
-  // MIDI Output Routing State & Helpers
+  // Per-Zone Multi-Device MIDI Output Routing & Anti-Stuck-Note Tracker
   // =========================================================================
   let midiAccess = null;
   let selectedMidiInId = 'all';
   let selectedMidiOutId = '';
-  let midiOutChannel = 1;
+  const activeMidiOutNotes = []; // { sourceNote, sentNote, channel, outId }
 
-  function sendMidiOutBytes(bytes) {
-    if (!midiAccess || !selectedMidiOutId) return;
-    const out = midiAccess.outputs.get(selectedMidiOutId);
-    if (out) {
-      try { out.send(bytes); } catch (_) {}
+  function zonePlaysAudio(z) { return z.outputMode !== 'midi'; }
+  function zoneSendsMidi(z) { return z.outputMode !== 'audio'; }
+
+  function findMidiOutputByName(name) {
+    if (!midiAccess || !name) return null;
+    for (const out of midiAccess.outputs.values()) {
+      if ((out.name || '') === name) return out;
+    }
+    return null;
+  }
+
+  function resolveZoneMidiOutput(z) {
+    if (!midiAccess || !zoneSendsMidi(z)) return null;
+    if (z.midiOutDeviceName) {
+      const specific = findMidiOutputByName(z.midiOutDeviceName);
+      if (specific) return specific;
+    }
+    return selectedMidiOutId ? (midiAccess.outputs.get(selectedMidiOutId) || null) : null;
+  }
+
+  function getMissingMidiDevicesList() {
+    if (!midiAccess) return [];
+    const missing = [];
+    for (const z of zones) {
+      if (zoneSendsMidi(z) && z.midiOutDeviceName && !findMidiOutputByName(z.midiOutDeviceName)) {
+        if (!missing.includes(z.midiOutDeviceName)) missing.push(z.midiOutDeviceName);
+      }
+    }
+    return missing;
+  }
+
+  function collectActiveZoneMidiTargets() {
+    const targets = [];
+    const seen = new Set();
+    for (const z of zones) {
+      if (!zoneSendsMidi(z)) continue;
+      const out = resolveZoneMidiOutput(z);
+      if (!out) continue;
+      const ch = clamp(z.midiOutChannel || 1, 1, 16);
+      const key = `${out.id}|${ch}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        targets.push({ out, ch });
+      }
+    }
+    return targets;
+  }
+
+  function sendProgramChangeForZone(z) {
+    if (!z || !zoneSendsMidi(z)) return;
+    const pc = Number(z.midiProgram);
+    if (!Number.isFinite(pc) || pc < 0 || pc > 127) return;
+    const out = resolveZoneMidiOutput(z);
+    if (!out) return;
+    const ch = (clamp(z.midiOutChannel || 1, 1, 16) - 1) & 0x0f;
+    try { out.send([0xc0 | ch, Math.round(pc) & 0x7f]); } catch (_) {}
+  }
+
+  function sendAllZoneProgramChanges() {
+    for (const z of zones) sendProgramChangeForZone(z);
+  }
+
+  function sendMidiOutNoteOnForZones(midiNote, vel) {
+    const v7 = clamp(Math.round(vel * 127), 1, 127);
+    for (const z of zones) {
+      if (!zoneSendsMidi(z)) continue;
+      const lo = Math.min(z.lowNote, z.highNote);
+      const hi = Math.max(z.lowNote, z.highNote);
+      if (midiNote < lo || midiNote > hi) continue;
+
+      const out = resolveZoneMidiOutput(z);
+      if (!out) continue;
+      const ch = clamp(z.midiOutChannel || 1, 1, 16);
+      const sentNote = clamp(midiNote + (z.midiTranspose || 0), 0, 127);
+      try { out.send([0x90 | ((ch - 1) & 0x0f), sentNote & 0x7f, v7]); } catch (_) {}
+      activeMidiOutNotes.push({ sourceNote: midiNote, sentNote, channel: ch, outId: out.id });
     }
   }
 
-  function sendMidiOutNoteOn(midiNote, vel) {
-    const ch = (midiOutChannel - 1) & 0x0f;
-    const v7 = clamp(Math.round(vel * 127), 1, 127);
-    sendMidiOutBytes([0x90 | ch, midiNote & 0x7f, v7]);
+  function sendMidiOutNoteOffForTracked(midiNote) {
+    for (let i = activeMidiOutNotes.length - 1; i >= 0; i--) {
+      const e = activeMidiOutNotes[i];
+      if (e.sourceNote === midiNote) {
+        if (midiAccess) {
+          const out = midiAccess.outputs.get(e.outId);
+          if (out) {
+            try { out.send([0x80 | ((e.channel - 1) & 0x0f), e.sentNote & 0x7f, 0]); } catch (_) {}
+          }
+        }
+        activeMidiOutNotes.splice(i, 1);
+      }
+    }
   }
 
-  function sendMidiOutNoteOff(midiNote) {
-    const ch = (midiOutChannel - 1) & 0x0f;
-    sendMidiOutBytes([0x80 | ch, midiNote & 0x7f, 0]);
-  }
-
-  function sendAllNotesOffToSelectedOutput() {
-    const ch = (midiOutChannel - 1) & 0x0f;
-    sendMidiOutBytes([0xb0 | ch, 123, 0]);
+  function triggerPanic() {
+    // 1. Kill all internal audio voices immediately
+    while (activeVoices.length > 0) killVoice(activeVoices.pop(), true);
+    // 2. Release all tracked MIDI OUT notes
+    while (activeMidiOutNotes.length > 0) {
+      const e = activeMidiOutNotes.pop();
+      if (midiAccess) {
+        const out = midiAccess.outputs.get(e.outId);
+        if (out) {
+          try { out.send([0x80 | ((e.channel - 1) & 0x0f), e.sentNote & 0x7f, 0]); } catch (_) {}
+        }
+      }
+    }
+    // 3. Send Sustain Off (CC64=0) + All Notes Off (CC123=0) on all 16 channels of all connected outputs
+    if (midiAccess) {
+      for (const out of midiAccess.outputs.values()) {
+        for (let ch = 0; ch < 16; ch++) {
+          try {
+            out.send([0xb0 | ch, 64, 0]);
+            out.send([0xb0 | ch, 123, 0]);
+          } catch (_) {}
+        }
+      }
+    }
+    for (const n of keyElems.keys()) highlightKey(n, false);
+    document.getElementById('fileStatus').textContent = 'PANIC: tutte le voci audio e le porte MIDI OUT silenziate';
   }
 
   // =========================================================================
@@ -1180,12 +1371,12 @@
   function noteOn(midiNote, velocity = 0.85) {
     ensureAudio();
     const vel = clamp(velocity, 0.01, 1.0);
-    sendMidiOutNoteOn(midiNote, vel);
+    sendMidiOutNoteOnForZones(midiNote, vel);
     let triggeredAny = false;
     for (const z of zones) {
       const lo = Math.min(z.lowNote, z.highNote);
       const hi = Math.max(z.lowNote, z.highNote);
-      if (z.sampleBuffer && midiNote >= lo && midiNote <= hi) {
+      if (zonePlaysAudio(z) && z.sampleBuffer && midiNote >= lo && midiNote <= hi) {
         triggerZoneVoice(z, midiNote, vel);
         triggeredAny = true;
       }
@@ -1199,7 +1390,7 @@
   }
 
   function noteOff(midiNote) {
-    sendMidiOutNoteOff(midiNote);
+    sendMidiOutNoteOffForTracked(midiNote);
     highlightKey(midiNote, false);
     if (!audioCtx) return;
     const now = audioCtx.currentTime;
@@ -1554,7 +1745,8 @@
         ctx.textBaseline = 'middle';
         ctx.save();
         ctx.beginPath(); ctx.rect(x0 + 5, 0, x1 - x0 - 10, h); ctx.clip();
-        ctx.fillText(`Z${i + 1}: ${z.name} [${midiToName(z.lowNote)}-${midiToName(z.highNote)}]`, x0 + 7, h / 2);
+        const mTag = z.outputMode === 'midi' ? ` • MIDI Ch${z.midiOutChannel}` : (z.outputMode === 'both' ? ` • A+M Ch${z.midiOutChannel}` : '');
+        ctx.fillText(`Z${i + 1}: ${z.name} [${midiToName(z.lowNote)}-${midiToName(z.highNote)}]${mTag}`, x0 + 7, h / 2);
         ctx.restore();
       }
     };
@@ -1684,12 +1876,44 @@
       chip.className = 'zone-chip' + (idx === selectedZoneIdx ? ' selected' : '');
       const col = getZoneColor(idx);
       if (idx === selectedZoneIdx) chip.style.borderColor = col;
-      chip.innerHTML = `<span class="dot" style="background:${col}"></span>Z${idx + 1}: ${z.name} <span style="opacity:0.75">[${midiToName(z.lowNote)}–${midiToName(z.highNote)}]</span>`;
+      let modeBadgeHtml = '';
+      if (z.outputMode === 'midi') modeBadgeHtml = ` <span class="zone-midi-badge">MIDI Ch${z.midiOutChannel}</span>`;
+      else if (z.outputMode === 'both') modeBadgeHtml = ` <span class="zone-midi-badge both">A+M Ch${z.midiOutChannel}</span>`;
+      chip.innerHTML = `<span class="dot" style="background:${col}"></span>Z${idx + 1}: ${z.name} <span style="opacity:0.75">[${midiToName(z.lowNote)}–${midiToName(z.highNote)}]</span>${modeBadgeHtml}`;
       chip.addEventListener('click', () => selectZone(idx));
       container.appendChild(chip);
     });
     document.getElementById('delZoneBtn').disabled = zones.length <= 1;
     document.getElementById('addZoneBtn').disabled = zones.length >= MAX_ZONES;
+  }
+
+  function refreshZoneMidiPortSelect(savedDeviceName) {
+    const sel = document.getElementById('zoneMidiPortSelect');
+    if (!sel) return;
+    sel.innerHTML = '';
+    const optGlobal = document.createElement('option');
+    optGlobal.value = '';
+    optGlobal.textContent = 'Globale (Default)';
+    sel.appendChild(optGlobal);
+
+    let found = !savedDeviceName;
+    if (midiAccess) {
+      for (const out of midiAccess.outputs.values()) {
+        const name = out.name || `MIDI OUT ${out.id}`;
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+        if (savedDeviceName && name === savedDeviceName) found = true;
+      }
+    }
+    if (savedDeviceName && !found) {
+      const optOff = document.createElement('option');
+      optOff.value = savedDeviceName;
+      optOff.textContent = `⚠ ${savedDeviceName} (Offline → Globale)`;
+      sel.appendChild(optOff);
+    }
+    sel.value = savedDeviceName || '';
   }
 
   function refreshZoneUi() {
@@ -1705,19 +1929,41 @@
     document.getElementById('zoneGainSlider').value = z.gainDb;
     document.getElementById('zoneGainVal').textContent = `${z.gainDb > 0 ? '+' : ''}${z.gainDb.toFixed(1)} dB`;
 
+    // Sync per-zone MIDI OUT controls
+    const midiActive = zoneSendsMidi(z);
+    document.getElementById('zoneModeSelect').value = z.outputMode || 'audio';
+    refreshZoneMidiPortSelect(z.midiOutDeviceName || '');
+    document.getElementById('zoneMidiChSelect').value = String(clamp(z.midiOutChannel || 1, 1, 16));
+    document.getElementById('zoneMidiTranspSelect').value = String(clamp(z.midiTranspose || 0, -24, 24));
+    document.getElementById('zoneMidiPcSelect').value = String(clamp(z.midiProgram ?? -1, -1, 127));
+    document.getElementById('zoneMidiPortSelect').disabled = !midiActive;
+    document.getElementById('zoneMidiChSelect').disabled = !midiActive;
+    document.getElementById('zoneMidiTranspSelect').disabled = !midiActive;
+    document.getElementById('zoneMidiPcSelect').disabled = !midiActive;
+    document.getElementById('sendZonePcBtn').disabled = !midiActive || (z.midiProgram ?? -1) < 0;
+
     const badge = document.getElementById('zoneActiveBadge');
-    badge.textContent = `Z${selectedZoneIdx + 1}: ${midiToName(z.lowNote)}–${midiToName(z.highNote)}`;
+    const modeTag = z.outputMode === 'midi' ? ` • MIDI Ch${z.midiOutChannel}` : (z.outputMode === 'both' ? ` • A+M Ch${z.midiOutChannel}` : '');
+    badge.textContent = `Z${selectedZoneIdx + 1}: ${midiToName(z.lowNote)}–${midiToName(z.highNote)}${modeTag}`;
     badge.style.color = col;
     badge.style.borderColor = col + '88';
     badge.style.background = col + '26';
 
-    document.getElementById('fileStatus').textContent = z.sampleBuffer
-      ? `Z${selectedZoneIdx + 1} • ${z.name} (${midiToName(z.lowNote)}–${midiToName(z.highNote)})`
-      : `Z${selectedZoneIdx + 1} • Nessun campione — carica o trascina un file audio`;
+    const missing = getMissingMidiDevicesList();
+    const missingSuffix = missing.length ? ` • ⚠ Offline (fallback Globale): ${missing.join(', ')}` : '';
+    if (z.outputMode === 'midi') {
+      const portLbl = z.midiOutDeviceName || 'Globale';
+      document.getElementById('fileStatus').textContent =
+        `Z${selectedZoneIdx + 1} • Solo MIDI (${portLbl} • Ch ${z.midiOutChannel})${missingSuffix}`;
+    } else {
+      document.getElementById('fileStatus').textContent = (z.sampleBuffer
+        ? `Z${selectedZoneIdx + 1} • ${z.name} (${midiToName(z.lowNote)}–${midiToName(z.highNote)})${z.outputMode === 'both' ? ` + MIDI Ch${z.midiOutChannel}` : ''}`
+        : `Z${selectedZoneIdx + 1} • Nessun campione — carica o trascina un file audio`) + missingSuffix;
+    }
 
     document.getElementById('metaReadout').textContent = z.sampleBuffer
       ? `${(z.sampleBuffer.sampleRate / 1000).toFixed(1)} kHz | ${z.sampleBuffer.numberOfChannels > 1 ? 'Stereo' : 'Mono'} | Total ${formatTime(z.sampleBuffer.duration)}`
-      : '—';
+      : (z.outputMode === 'midi' ? `External MIDI OUT • Ch ${z.midiOutChannel} • Transp ${z.midiTranspose >= 0 ? '+' : ''}${z.midiTranspose} st` : '—');
 
     Object.keys(knobRegistry).forEach(syncKnob);
     syncModeStates();
@@ -1749,6 +1995,70 @@
       sel.appendChild(opt);
     }
   }
+
+  // Populate per-zone MIDI OUT selects (CH, TRANSP, PC)
+  const zoneMidiChSel = document.getElementById('zoneMidiChSelect');
+  for (let ch = 1; ch <= 16; ch++) {
+    const opt = document.createElement('option');
+    opt.value = String(ch);
+    opt.textContent = `Ch ${ch}`;
+    zoneMidiChSel.appendChild(opt);
+  }
+
+  const zoneMidiTranspSel = document.getElementById('zoneMidiTranspSelect');
+  for (let st = -24; st <= 24; st++) {
+    const opt = document.createElement('option');
+    opt.value = String(st);
+    let lbl = `${st > 0 ? '+' : ''}${st} st`;
+    if (st === -24) lbl = '-24 (-2 Oct)';
+    else if (st === -12) lbl = '-12 (-1 Oct)';
+    else if (st === 0) lbl = '0 st';
+    else if (st === 12) lbl = '+12 (+1 Oct)';
+    else if (st === 24) lbl = '+24 (+2 Oct)';
+    opt.textContent = lbl;
+    zoneMidiTranspSel.appendChild(opt);
+  }
+
+  const zoneMidiPcSel = document.getElementById('zoneMidiPcSelect');
+  {
+    const offOpt = document.createElement('option');
+    offOpt.value = '-1';
+    offOpt.textContent = 'Off';
+    zoneMidiPcSel.appendChild(offOpt);
+    for (let pc = 0; pc <= 127; pc++) {
+      const opt = document.createElement('option');
+      opt.value = String(pc);
+      opt.textContent = `PC ${pc}`;
+      zoneMidiPcSel.appendChild(opt);
+    }
+  }
+
+  document.getElementById('zoneModeSelect').addEventListener('change', (e) => {
+    currentZone().outputMode = e.target.value;
+    refreshZoneUi();
+    updateMidiPillStatus();
+  });
+  document.getElementById('zoneMidiPortSelect').addEventListener('change', (e) => {
+    currentZone().midiOutDeviceName = e.target.value;
+    refreshZoneUi();
+    updateMidiPillStatus();
+  });
+  zoneMidiChSel.addEventListener('change', (e) => {
+    currentZone().midiOutChannel = clamp(parseInt(e.target.value, 10) || 1, 1, 16);
+    refreshZoneUi();
+  });
+  zoneMidiTranspSel.addEventListener('change', (e) => {
+    currentZone().midiTranspose = clamp(parseInt(e.target.value, 10) || 0, -24, 24);
+    refreshZoneUi();
+  });
+  zoneMidiPcSel.addEventListener('change', (e) => {
+    currentZone().midiProgram = clamp(parseInt(e.target.value, 10), -1, 127);
+    refreshZoneUi();
+  });
+  document.getElementById('sendZonePcBtn').addEventListener('click', () => {
+    sendProgramChangeForZone(currentZone());
+  });
+  document.getElementById('panicBtn').addEventListener('click', triggerPanic);
 
   document.getElementById('rootNoteSelect').addEventListener('change', (e) => {
     currentZone().rootNote = parseInt(e.target.value, 10);
@@ -1962,47 +2272,32 @@
   });
 
   // =========================================================================
-  // Web MIDI Device Selection (MIDI IN + MIDI OUT target + Channel 1–16)
+  // Web MIDI Device Selection (MIDI IN + Global Default MIDI OUT + Per-Zone)
   // =========================================================================
   const midiInSelect = document.getElementById('midiInSelect');
   const midiOutSelect = document.getElementById('midiOutSelect');
-  const midiOutChSelect = document.getElementById('midiOutChSelect');
   const scanMidiBtn = document.getElementById('scanMidiBtn');
   const midiPill = document.getElementById('midiPill');
-
-  for (let ch = 1; ch <= 16; ch++) {
-    const opt = document.createElement('option');
-    opt.value = String(ch);
-    opt.textContent = `Ch ${ch}`;
-    midiOutChSelect.appendChild(opt);
-  }
-  midiOutChSelect.value = '1';
 
   midiInSelect.addEventListener('change', () => {
     selectedMidiInId = midiInSelect.value;
   });
 
   midiOutSelect.addEventListener('change', () => {
-    sendAllNotesOffToSelectedOutput();
     selectedMidiOutId = midiOutSelect.value;
     updateMidiPillStatus();
-  });
-
-  midiOutChSelect.addEventListener('change', () => {
-    sendAllNotesOffToSelectedOutput();
-    midiOutChannel = clamp(parseInt(midiOutChSelect.value, 10) || 1, 1, 16);
-    updateMidiPillStatus();
+    if (zones.length > 0) refreshZoneUi();
   });
 
   function updateMidiPillStatus() {
     if (!midiAccess) return;
     const inCount = midiAccess.inputs.size;
     const outCount = midiAccess.outputs.size;
-    const outActive = selectedMidiOutId && midiAccess.outputs.has(selectedMidiOutId);
-    midiPill.textContent = outActive
-      ? `MIDI OUT: Ch ${midiOutChannel}`
+    const activeMidiZones = zones.filter(zoneSendsMidi).length;
+    midiPill.textContent = activeMidiZones > 0
+      ? `MIDI: ${activeMidiZones} zone OUT`
       : (inCount > 0 || outCount > 0 ? `MIDI: ${inCount} in / ${outCount} out` : 'MIDI: pronto');
-    midiPill.classList.toggle('connected', outActive || inCount > 0);
+    midiPill.classList.toggle('connected', activeMidiZones > 0 || inCount > 0);
   }
 
   function populateMidiSelectors() {
@@ -2039,10 +2334,15 @@
           noteOn(d1, d2 / 127);
         } else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) {
           noteOff(d1);
-        } else if (cmd === 0xb0 || cmd === 0xe0 || cmd === 0xc0 || cmd === 0xd0) {
-          // Forward CC, Pitch Bend, Program Change, Channel Pressure to selected MIDI OUT
-          const outStatus = cmd | ((midiOutChannel - 1) & 0x0f);
-          sendMidiOutBytes(data.length > 2 ? [outStatus, d1, d2] : [outStatus, d1]);
+        } else if (cmd === 0xb0 && (d1 === 120 || d1 === 123)) {
+          triggerPanic();
+        } else if ((cmd === 0xb0 && (d1 === 1 || d1 === 64)) || cmd === 0xe0 || cmd === 0xd0) {
+          // Forward Mod Wheel (CC1), Sustain (CC64), Pitch Bend, and Channel Pressure deduplicated
+          const targets = collectActiveZoneMidiTargets();
+          for (const { out, ch } of targets) {
+            const outStatus = cmd | ((ch - 1) & 0x0f);
+            try { out.send(data.length > 2 ? [outStatus, d1, d2] : [outStatus, d1]); } catch (_) {}
+          }
         }
       };
     }
@@ -2052,7 +2352,7 @@
     midiOutSelect.innerHTML = '';
     const optOffOut = document.createElement('option');
     optOffOut.value = '';
-    optOffOut.textContent = 'Off (Solo Audio)';
+    optOffOut.textContent = 'Off (Nessun Default)';
     midiOutSelect.appendChild(optOffOut);
 
     let foundPrevOut = (prevOut === '');
@@ -2065,6 +2365,7 @@
     }
     selectedMidiOutId = foundPrevOut ? prevOut : '';
     midiOutSelect.value = selectedMidiOutId;
+    if (zones.length > 0) refreshZoneMidiPortSelect(currentZone().midiOutDeviceName || '');
     updateMidiPillStatus();
   }
 
@@ -2074,7 +2375,6 @@
       midiOutSelect.innerHTML = '<option value="">Usa Chrome / Edge</option>';
       midiInSelect.disabled = true;
       midiOutSelect.disabled = true;
-      midiOutChSelect.disabled = true;
       scanMidiBtn.disabled = true;
       midiPill.textContent = 'MIDI: N/D';
       return;
@@ -2082,17 +2382,24 @@
     navigator.requestMIDIAccess().then((midi) => {
       midiAccess = midi;
       populateMidiSelectors();
-      midi.onstatechange = populateMidiSelectors;
+      midi.onstatechange = () => {
+        populateMidiSelectors();
+        if (zones.length > 0) refreshZoneUi();
+      };
     }).catch(() => {
       midiInSelect.innerHTML = '<option value="none">Accesso MIDI negato</option>';
-      midiOutSelect.innerHTML = '<option value="">Off (Solo Audio)</option>';
+      midiOutSelect.innerHTML = '<option value="">Off (Nessun Default)</option>';
       midiPill.textContent = 'MIDI: negato';
     });
   }
 
   scanMidiBtn.addEventListener('click', () => {
-    if (midiAccess) populateMidiSelectors();
-    else initWebMidi();
+    if (midiAccess) {
+      populateMidiSelectors();
+      if (zones.length > 0) refreshZoneUi();
+    } else {
+      initWebMidi();
+    }
   });
 
   initWebMidi();
@@ -2208,6 +2515,11 @@
           reverse: z.reverse,
           tune: z.tune,
           gainDb: z.gainDb,
+          outputMode: z.outputMode || 'audio',
+          midiOutDeviceName: z.midiOutDeviceName || '',
+          midiOutChannel: clamp(z.midiOutChannel || 1, 1, 16),
+          midiTranspose: clamp(z.midiTranspose || 0, -24, 24),
+          midiProgram: clamp(z.midiProgram ?? -1, -1, 127),
         };
         if (z.sampleBuffer) {
           obj.audioWavBase64 = encodeAudioBufferToWavBase64(z.sampleBuffer);
@@ -2276,6 +2588,12 @@
         z.reverse = Boolean(zData.reverse);
         z.tune = clamp(Number(zData.tune ?? 0), -12, 12);
         z.gainDb = clamp(Number(zData.gainDb ?? 0), -24, 12);
+        const om = String(zData.outputMode ?? 'audio').toLowerCase();
+        z.outputMode = (om === 'midi' || om === '1') ? 'midi' : ((om === 'both' || om === '2') ? 'both' : 'audio');
+        z.midiOutDeviceName = typeof zData.midiOutDeviceName === 'string' ? zData.midiOutDeviceName : '';
+        z.midiOutChannel = clamp(parseInt(zData.midiOutChannel ?? 1, 10) || 1, 1, 16);
+        z.midiTranspose = clamp(parseInt(zData.midiTranspose ?? 0, 10) || 0, -24, 24);
+        z.midiProgram = clamp(zData.midiProgram !== undefined ? parseInt(zData.midiProgram, 10) : -1, -1, 127);
 
         if (typeof zData.audioWavBase64 === 'string' && zData.audioWavBase64.length > 0) {
           const decoded = await decodeWavBase64ToAudioBuffer(zData.audioWavBase64);
@@ -2289,9 +2607,13 @@
 
       viewStart = 0.0; viewEnd = 1.0;
       refreshZoneUi();
+      updateMidiPillStatus();
       drawAdsr(); drawFilter(); drawVelCurve();
       updateLiveVoices();
-      document.getElementById('fileStatus').textContent = `Set caricato: ${file.name} (${zones.length} zone)`;
+      sendAllZoneProgramChanges();
+      const missing = getMissingMidiDevicesList();
+      document.getElementById('fileStatus').textContent = `Set caricato: ${file.name} (${zones.length} zone)`
+        + (missing.length ? ` • ⚠ MIDI offline (fallback Globale): ${missing.join(', ')}` : '');
     } catch (err) {
       document.getElementById('fileStatus').textContent = `Errore caricamento Set: ${file.name}`;
     }

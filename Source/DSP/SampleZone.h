@@ -10,10 +10,38 @@
 namespace chroma
 {
 
+enum class ZoneOutputMode : int
+{
+    AudioOnly = 0,
+    MidiOnly = 1,
+    AudioAndMidi = 2
+};
+
+inline juce::String zoneOutputModeToString(ZoneOutputMode mode)
+{
+    switch (mode)
+    {
+        case ZoneOutputMode::MidiOnly:     return "midi";
+        case ZoneOutputMode::AudioAndMidi: return "both";
+        case ZoneOutputMode::AudioOnly:
+        default:                           return "audio";
+    }
+}
+
+inline ZoneOutputMode zoneOutputModeFromString(const juce::String& s) noexcept
+{
+    const auto lower = s.trim().toLowerCase();
+    if (lower == "midi" || lower == "1")
+        return ZoneOutputMode::MidiOnly;
+    if (lower == "both" || lower == "audio+midi" || lower == "2")
+        return ZoneOutputMode::AudioAndMidi;
+    return ZoneOutputMode::AudioOnly;
+}
+
 /**
  * Immutable description of a single sampler keyzone.
- * Each zone maps a sample to a MIDI note range [lowNote, highNote]
- * with its own pitch root, In/Out trimming, Loop/Crossfade, Reverse, Tune, and Gain.
+ * Each zone maps a sample and/or external MIDI output to a MIDI note range [lowNote, highNote]
+ * with its own pitch root, In/Out trimming, Loop/Crossfade, Reverse, Tune, Gain, and MIDI routing.
  */
 struct SampleZone
 {
@@ -33,6 +61,14 @@ struct SampleZone
     float tuneSemitones = 0.0f;   // [-12.0, +12.0]
     float gainDb        = 0.0f;   // [-24.0, +12.0]
 
+    // Per-zone external MIDI OUT routing
+    ZoneOutputMode outputMode = ZoneOutputMode::AudioOnly;
+    juce::String midiOutDeviceName; // empty = use global MIDI OUT device
+    int midiOutSlot    = 0;         // resolved runtime port slot (0 = global, 1..16 = per-zone port)
+    int midiOutChannel = 1;         // [1, 16]
+    int midiTranspose  = 0;         // [-24, +24] semitones
+    int midiProgram    = -1;        // -1 = Off, [0, 127] = Program Change
+
     bool containsNote(int midiNote) const noexcept
     {
         const int lo = std::min(lowNote, highNote);
@@ -43,6 +79,16 @@ struct SampleZone
     bool hasValidSample() const noexcept
     {
         return sample != nullptr && sample->isValid();
+    }
+
+    bool playsInternalAudio() const noexcept
+    {
+        return outputMode != ZoneOutputMode::MidiOnly;
+    }
+
+    bool sendsMidiOut() const noexcept
+    {
+        return outputMode != ZoneOutputMode::AudioOnly;
     }
 };
 

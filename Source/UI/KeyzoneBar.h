@@ -113,8 +113,15 @@ public:
             {
                 g.setColour(isSel ? Theme::textPrimary : col.brighter(0.25f));
                 g.setFont(juce::Font(juce::FontOptions(10.0f, isSel ? juce::Font::bold : juce::Font::plain)));
+                juce::String midiTag;
+                if (z.outputMode == ZoneOutputMode::MidiOnly)
+                    midiTag = " • MIDI Ch" + juce::String(z.midiOutChannel);
+                else if (z.outputMode == ZoneOutputMode::AudioAndMidi)
+                    midiTag = " • A+M Ch" + juce::String(z.midiOutChannel);
+
                 const juce::String text = "Z" + juce::String(i + 1) + ": " + z.name
-                    + " [" + formatMidiNoteName(z.lowNote) + "-" + formatMidiNoteName(z.highNote) + "]";
+                    + " [" + formatMidiNoteName(z.lowNote) + "-" + formatMidiNoteName(z.highNote) + "]"
+                    + midiTag;
                 g.drawText(text, r.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
             }
         };

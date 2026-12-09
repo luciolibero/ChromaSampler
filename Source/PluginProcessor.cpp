@@ -67,8 +67,8 @@ ChromaSamplerAudioProcessor::~ChromaSamplerAudioProcessor()
         midiInputDevice->stop();
         midiInputDevice.reset();
     }
-    hasMidiOutputDevice.store(false, std::memory_order_release);
-    midiOutputDevice.reset();
+    for (auto& out : midiOutPool)
+        out.reset();
 
     for (const char* id : { chroma::ParamIDs::sampleIn,
                             chroma::ParamIDs::sampleOut,
@@ -86,11 +86,15 @@ void ChromaSamplerAudioProcessor::prepareToPlay(double sampleRate, int samplesPe
 {
     engine.prepare(sampleRate, samplesPerBlock);
     keyboardState.reset();
+    for (auto& e : activeMidiOutNotes)
+        e.active = false;
 }
 
 void ChromaSamplerAudioProcessor::releaseResources()
 {
     engine.reset();
+    for (auto& e : activeMidiOutNotes)
+        e.active = false;
 }
 
 bool ChromaSamplerAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -127,7 +131,7 @@ chroma::SamplerParamsSnapshot ChromaSamplerAudioProcessor::readCurrentParameters
     return snapshot;
 }
 
-void ChromaSamplerAudioProcessor::enqueueMidiOutMessage(const juce::MidiMessage& msg) noexcept
+void ChromaSamplerAudioProcessor::enqueueMidiOutMessage(const juce::MidiMessage& msg, uint8_t portSlot) noexcept
 {
     const int sz = msg.getRawDataSize();
     if (sz <= 0 || sz > 3)
@@ -138,9 +142,166 @@ void ChromaSamplerAudioProcessor::enqueueMidiOutMessage(const juce::MidiMessage&
     {
         auto& slot = midiOutBuffer[static_cast<size_t>(scope.startIndex1)];
         slot.size = sz;
+        slot.portSlot = (portSlot < kMaxMidiOutPorts) ? portSlot : 0;
         const auto* raw = msg.getRawData();
         for (int i = 0; i < sz; ++i)
             slot.data[i] = raw[i];
+    }
+}
+
+void ChromaSamplerAudioProcessor::flushActiveMidiOutNotesInProcessBlock(const chroma::ZoneListPtr& zonesForBlock) noexcept
+{
+    for (auto& entry : activeMidiOutNotes)
+    {
+        if (!entry.active)
+            continue;
+        enqueueMidiOutMessage(juce::MidiMessage::noteOff(entry.channel, entry.sentNote, static_cast<uint8_t>(0)),
+                              entry.portSlot);
+        entry.active = false;
+    }
+
+    std::array<std::pair<uint8_t, uint8_t>, kMaxZones> targets {};
+    size_t targetCount = 0;
+    if (zonesForBlock)
+    {
+        for (const auto& z : *zonesForBlock)
+        {
+            if (!z.sendsMidiOut())
+                continue;
+            const uint8_t slot = (z.midiOutSlot >= 0 && z.midiOutSlot < kMaxMidiOutPorts)
+                                     ? static_cast<uint8_t>(z.midiOutSlot)
+                                     : 0;
+            const uint8_t ch = static_cast<uint8_t>(std::clamp(z.midiOutChannel, 1, 16));
+            bool exists = false;
+            for (size_t i = 0; i < targetCount; ++i)
+            {
+                if (targets[i].first == slot && targets[i].second == ch)
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists && targetCount < targets.size())
+                targets[targetCount++] = { slot, ch };
+        }
+    }
+
+    for (size_t i = 0; i < targetCount; ++i)
+    {
+        const uint8_t slot = targets[i].first;
+        const uint8_t ch = targets[i].second;
+        enqueueMidiOutMessage(juce::MidiMessage::controllerEvent(ch, 64, 0), slot);   // Sustain Off
+        enqueueMidiOutMessage(juce::MidiMessage::controllerEvent(ch, 123, 0), slot);  // All Notes Off
+    }
+}
+
+void ChromaSamplerAudioProcessor::routeMidiOutInProcessBlock(const juce::MidiBuffer& midiMessages,
+                                                             const chroma::ZoneListPtr& zonesForBlock) noexcept
+{
+    if (!zonesForBlock || zonesForBlock->empty() || midiMessages.isEmpty())
+        return;
+
+    auto collectActiveMidiTargets = [&](std::array<std::pair<uint8_t, uint8_t>, kMaxZones>& targets) noexcept -> size_t
+    {
+        size_t count = 0;
+        for (const auto& z : *zonesForBlock)
+        {
+            if (!z.sendsMidiOut())
+                continue;
+            const uint8_t slot = (z.midiOutSlot >= 0 && z.midiOutSlot < kMaxMidiOutPorts)
+                                     ? static_cast<uint8_t>(z.midiOutSlot)
+                                     : 0;
+            const uint8_t ch = static_cast<uint8_t>(std::clamp(z.midiOutChannel, 1, 16));
+            bool dup = false;
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (targets[i].first == slot && targets[i].second == ch)
+                {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup && count < targets.size())
+                targets[count++] = { slot, ch };
+        }
+        return count;
+    };
+
+    for (const auto metadata : midiMessages)
+    {
+        const auto msg = metadata.getMessage();
+
+        if (msg.isNoteOn() && msg.getVelocity() > 0)
+        {
+            const int srcNote = msg.getNoteNumber();
+            const uint8_t vel = static_cast<uint8_t>(std::clamp(static_cast<int>(msg.getVelocity()), 1, 127));
+
+            for (const auto& z : *zonesForBlock)
+            {
+                if (!z.sendsMidiOut() || !z.containsNote(srcNote))
+                    continue;
+
+                const uint8_t slot = (z.midiOutSlot >= 0 && z.midiOutSlot < kMaxMidiOutPorts)
+                                         ? static_cast<uint8_t>(z.midiOutSlot)
+                                         : 0;
+                const uint8_t ch = static_cast<uint8_t>(std::clamp(z.midiOutChannel, 1, 16));
+                const uint8_t outNote = static_cast<uint8_t>(std::clamp(srcNote + z.midiTranspose, 0, 127));
+
+                enqueueMidiOutMessage(juce::MidiMessage::noteOn(ch, outNote, vel), slot);
+
+                // Track exact sent (portSlot, channel, outNote) so Note Off always releases cleanly
+                ActiveMidiOutNote* targetSlot = nullptr;
+                for (auto& e : activeMidiOutNotes)
+                {
+                    if (!e.active)
+                    {
+                        targetSlot = &e;
+                        break;
+                    }
+                }
+                if (targetSlot == nullptr)
+                    targetSlot = &activeMidiOutNotes[0];
+
+                targetSlot->active = true;
+                targetSlot->sourceNote = static_cast<uint8_t>(srcNote);
+                targetSlot->sentNote = outNote;
+                targetSlot->channel = ch;
+                targetSlot->portSlot = slot;
+            }
+        }
+        else if (msg.isNoteOff() || (msg.isNoteOn() && msg.getVelocity() == 0))
+        {
+            const uint8_t srcNote = static_cast<uint8_t>(msg.getNoteNumber());
+            for (auto& e : activeMidiOutNotes)
+            {
+                if (e.active && e.sourceNote == srcNote)
+                {
+                    enqueueMidiOutMessage(juce::MidiMessage::noteOff(e.channel, e.sentNote, static_cast<uint8_t>(0)),
+                                          e.portSlot);
+                    e.active = false;
+                }
+            }
+        }
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+        {
+            flushActiveMidiOutNotesInProcessBlock(zonesForBlock);
+        }
+        else if (msg.isSustainPedalOn()
+                 || msg.isSustainPedalOff()
+                 || msg.isPitchWheel()
+                 || msg.isChannelPressure()
+                 || (msg.isController() && (msg.getControllerNumber() == 1 || msg.getControllerNumber() == 64)))
+        {
+            std::array<std::pair<uint8_t, uint8_t>, kMaxZones> targets {};
+            const size_t targetCount = collectActiveMidiTargets(targets);
+            for (size_t i = 0; i < targetCount; ++i)
+            {
+                auto outMsg = msg;
+                if (outMsg.getChannel() > 0)
+                    outMsg.setChannel(targets[i].second);
+                enqueueMidiOutMessage(outMsg, targets[i].first);
+            }
+        }
     }
 }
 
@@ -152,25 +313,23 @@ void ChromaSamplerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     // Merge events from the on-screen MIDI keyboard & selected hardware MIDI IN
     keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
 
-    // Forward outgoing MIDI messages to the selected external MIDI device (lock-free FIFO)
-    if (hasMidiOutputDevice.load(std::memory_order_acquire) && !midiMessages.isEmpty())
-    {
-        const int targetCh = std::clamp(midiOutputChannel.load(std::memory_order_relaxed), 1, 16);
-        for (const auto metadata : midiMessages)
-        {
-            auto msg = metadata.getMessage();
-            if (msg.getChannel() > 0)
-                msg.setChannel(targetCh);
-            enqueueMidiOutMessage(msg);
-        }
-    }
-
     chroma::ZoneListPtr zonesForBlock;
     {
         const juce::SpinLock::ScopedTryLockType tryLock(zonesLock);
         if (tryLock.isLocked())
             zonesForBlock = activeZones;
     }
+
+    if (panicRequested.exchange(false, std::memory_order_acq_rel))
+    {
+        engine.reset();
+        flushActiveMidiOutNotesInProcessBlock(zonesForBlock);
+        buffer.clear();
+        return;
+    }
+
+    // Forward per-zone MIDI OUT (lock-free FIFO with anti-stuck-note tracking)
+    routeMidiOutInProcessBlock(midiMessages, zonesForBlock);
 
     const auto params = readCurrentParameters();
     engine.processBlock(buffer, midiMessages, params, zonesForBlock, selectedZoneId.load(std::memory_order_relaxed));
@@ -383,6 +542,74 @@ void ChromaSamplerAudioProcessor::setZoneGainDb(int index, float gainDb)
     publishZonesSnapshot();
 }
 
+void ChromaSamplerAudioProcessor::setZoneOutputMode(int index, chroma::ZoneOutputMode mode)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    if (zone.outputMode == mode)
+        return;
+
+    zone.outputMode = mode;
+    refreshPerZoneMidiPorts();
+}
+
+void ChromaSamplerAudioProcessor::setZoneMidiOutDeviceName(int index, const juce::String& deviceName)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    if (zone.midiOutDeviceName == deviceName)
+        return;
+
+    zone.midiOutDeviceName = deviceName;
+    refreshPerZoneMidiPorts();
+}
+
+void ChromaSamplerAudioProcessor::setZoneMidiOutChannel(int index, int channel1To16)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    const int clamped = std::clamp(channel1To16, 1, 16);
+    if (zone.midiOutChannel == clamped)
+        return;
+
+    zone.midiOutChannel = clamped;
+    publishZonesSnapshot();
+}
+
+void ChromaSamplerAudioProcessor::setZoneMidiTranspose(int index, int semitonesMinus24ToPlus24)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    const int clamped = std::clamp(semitonesMinus24ToPlus24, -24, 24);
+    if (zone.midiTranspose == clamped)
+        return;
+
+    zone.midiTranspose = clamped;
+    publishZonesSnapshot();
+}
+
+void ChromaSamplerAudioProcessor::setZoneMidiProgram(int index, int programMinus1To127)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    auto& zone = editableZones[static_cast<size_t>(index)];
+    const int clamped = std::clamp(programMinus1To127, -1, 127);
+    if (zone.midiProgram == clamped)
+        return;
+
+    zone.midiProgram = clamped;
+    publishZonesSnapshot();
+}
+
 bool ChromaSamplerAudioProcessor::loadSampleForZone(int index,
                                                     const juce::File& file,
                                                     juce::String& errorMessage,
@@ -558,27 +785,225 @@ bool ChromaSamplerAudioProcessor::selectMidiInputDevice(const juce::String& devi
 
 bool ChromaSamplerAudioProcessor::selectMidiOutputDevice(const juce::String& deviceIdentifier)
 {
-    hasMidiOutputDevice.store(false, std::memory_order_release);
-    midiOutputDevice.reset();
+    midiOutPool[0].reset();
+    midiOutSlotDeviceIds[0].clear();
+    midiOutSlotDeviceNames[0].clear();
     selectedMidiOutputId.clear();
+    selectedMidiOutputName.clear();
     midiOutFifo.reset();
 
     if (deviceIdentifier.isEmpty())
+    {
+        refreshPerZoneMidiPorts();
         return true;
+    }
 
     auto opened = juce::MidiOutput::openDevice(deviceIdentifier);
     if (opened == nullptr)
         return false;
 
-    midiOutputDevice = std::move(opened);
+    const auto devices = juce::MidiOutput::getAvailableDevices();
+    for (const auto& d : devices)
+    {
+        if (d.identifier == deviceIdentifier)
+        {
+            selectedMidiOutputName = d.name;
+            break;
+        }
+    }
+
+    midiOutPool[0] = std::move(opened);
+    midiOutSlotDeviceIds[0] = deviceIdentifier;
+    midiOutSlotDeviceNames[0] = selectedMidiOutputName;
     selectedMidiOutputId = deviceIdentifier;
-    hasMidiOutputDevice.store(true, std::memory_order_release);
+    refreshPerZoneMidiPorts();
     return true;
 }
 
 void ChromaSamplerAudioProcessor::setMidiOutputChannel(int channel1To16) noexcept
 {
     midiOutputChannel.store(std::clamp(channel1To16, 1, 16), std::memory_order_relaxed);
+}
+
+void ChromaSamplerAudioProcessor::refreshPerZoneMidiPorts()
+{
+    const auto available = juce::MidiOutput::getAvailableDevices();
+
+    // Collect distinct non-empty device names referenced by MIDI-enabled zones
+    juce::StringArray wantedNames;
+    juce::StringArray missingNames;
+
+    for (auto& z : editableZones)
+    {
+        if (!z.sendsMidiOut() || z.midiOutDeviceName.isEmpty())
+        {
+            z.midiOutSlot = 0;
+            continue;
+        }
+
+        // If zone asks for the same device already opened on global slot 0, reuse slot 0
+        if (selectedMidiOutputName.isNotEmpty() && z.midiOutDeviceName == selectedMidiOutputName)
+        {
+            z.midiOutSlot = 0;
+            continue;
+        }
+
+        bool foundAvail = false;
+        for (const auto& d : available)
+        {
+            if (d.name == z.midiOutDeviceName)
+            {
+                foundAvail = true;
+                break;
+            }
+        }
+
+        if (!foundAvail)
+        {
+            // Device not currently plugged in -> fall back cleanly to global MIDI OUT (slot 0)
+            z.midiOutSlot = 0;
+            if (!missingNames.contains(z.midiOutDeviceName))
+                missingNames.add(z.midiOutDeviceName);
+            continue;
+        }
+
+        if (!wantedNames.contains(z.midiOutDeviceName) && wantedNames.size() < (kMaxMidiOutPorts - 1))
+            wantedNames.add(z.midiOutDeviceName);
+    }
+
+    // Close per-zone slots (1..16) that are no longer needed
+    for (int slot = 1; slot < kMaxMidiOutPorts; ++slot)
+    {
+        if (midiOutSlotDeviceNames[static_cast<size_t>(slot)].isNotEmpty()
+            && !wantedNames.contains(midiOutSlotDeviceNames[static_cast<size_t>(slot)]))
+        {
+            midiOutPool[static_cast<size_t>(slot)].reset();
+            midiOutSlotDeviceIds[static_cast<size_t>(slot)].clear();
+            midiOutSlotDeviceNames[static_cast<size_t>(slot)].clear();
+        }
+    }
+
+    // Open any newly required per-zone MIDI OUT ports
+    for (const auto& devName : wantedNames)
+    {
+        int existingSlot = -1;
+        for (int slot = 1; slot < kMaxMidiOutPorts; ++slot)
+        {
+            if (midiOutSlotDeviceNames[static_cast<size_t>(slot)] == devName && midiOutPool[static_cast<size_t>(slot)] != nullptr)
+            {
+                existingSlot = slot;
+                break;
+            }
+        }
+        if (existingSlot > 0)
+            continue;
+
+        int freeSlot = -1;
+        for (int slot = 1; slot < kMaxMidiOutPorts; ++slot)
+        {
+            if (midiOutPool[static_cast<size_t>(slot)] == nullptr)
+            {
+                freeSlot = slot;
+                break;
+            }
+        }
+        if (freeSlot < 0)
+            break;
+
+        for (const auto& d : available)
+        {
+            if (d.name == devName)
+            {
+                if (auto opened = juce::MidiOutput::openDevice(d.identifier))
+                {
+                    midiOutPool[static_cast<size_t>(freeSlot)] = std::move(opened);
+                    midiOutSlotDeviceIds[static_cast<size_t>(freeSlot)] = d.identifier;
+                    midiOutSlotDeviceNames[static_cast<size_t>(freeSlot)] = d.name;
+                }
+                break;
+            }
+        }
+    }
+
+    // Assign resolved slot indices back onto editableZones
+    for (auto& z : editableZones)
+    {
+        if (!z.sendsMidiOut() || z.midiOutDeviceName.isEmpty())
+        {
+            z.midiOutSlot = 0;
+            continue;
+        }
+        if (selectedMidiOutputName.isNotEmpty() && z.midiOutDeviceName == selectedMidiOutputName)
+        {
+            z.midiOutSlot = 0;
+            continue;
+        }
+
+        int resolved = 0; // fallback to global slot 0
+        for (int slot = 1; slot < kMaxMidiOutPorts; ++slot)
+        {
+            if (midiOutSlotDeviceNames[static_cast<size_t>(slot)] == z.midiOutDeviceName
+                && midiOutPool[static_cast<size_t>(slot)] != nullptr)
+            {
+                resolved = slot;
+                break;
+            }
+        }
+        z.midiOutSlot = resolved;
+    }
+
+    missingMidiDevicesSummary = missingNames.isEmpty()
+        ? juce::String()
+        : ("MIDI offline (fallback Globale): " + missingNames.joinIntoString(", "));
+
+    publishZonesSnapshot();
+}
+
+void ChromaSamplerAudioProcessor::sendProgramChangeForZone(int index)
+{
+    if (index < 0 || index >= static_cast<int>(editableZones.size()))
+        return;
+
+    const auto& z = editableZones[static_cast<size_t>(index)];
+    if (!z.sendsMidiOut() || z.midiProgram < 0 || z.midiProgram > 127)
+        return;
+
+    const int slot = (z.midiOutSlot >= 0 && z.midiOutSlot < kMaxMidiOutPorts) ? z.midiOutSlot : 0;
+    const int ch = std::clamp(z.midiOutChannel, 1, 16);
+    const auto msg = juce::MidiMessage::programChange(ch, z.midiProgram);
+
+    auto* out = midiOutPool[static_cast<size_t>(slot)].get();
+    if (out == nullptr && slot != 0)
+        out = midiOutPool[0].get();
+
+    if (out != nullptr)
+        out->sendMessageNow(msg);
+    else
+        enqueueMidiOutMessage(msg, static_cast<uint8_t>(slot));
+}
+
+void ChromaSamplerAudioProcessor::sendAllZoneProgramChanges()
+{
+    for (int i = 0; i < static_cast<int>(editableZones.size()); ++i)
+        sendProgramChangeForZone(i);
+}
+
+void ChromaSamplerAudioProcessor::triggerPanic()
+{
+    panicRequested.store(true, std::memory_order_release);
+    keyboardState.allNotesOff(0);
+
+    // Immediately silence all open external MIDI ports (even if audio thread is paused)
+    for (auto& out : midiOutPool)
+    {
+        if (out == nullptr)
+            continue;
+        for (int ch = 1; ch <= 16; ++ch)
+        {
+            out->sendMessageNow(juce::MidiMessage::controllerEvent(ch, 64, 0));   // Sustain Off
+            out->sendMessageNow(juce::MidiMessage::controllerEvent(ch, 123, 0));  // All Notes Off
+        }
+    }
 }
 
 void ChromaSamplerAudioProcessor::flushPendingMidiOutput()
@@ -593,13 +1018,37 @@ void ChromaSamplerAudioProcessor::flushPendingMidiOutput()
         for (int i = 0; i < count; ++i)
         {
             const auto& ev = midiOutBuffer[static_cast<size_t>(start + i)];
-            if (midiOutputDevice != nullptr && ev.size > 0 && ev.size <= 3)
-                midiOutputDevice->sendMessageNow(juce::MidiMessage(ev.data, ev.size));
+            if (ev.size <= 0 || ev.size > 3)
+                continue;
+
+            const size_t slotIdx = (ev.portSlot < kMaxMidiOutPorts) ? static_cast<size_t>(ev.portSlot) : 0;
+            auto* out = midiOutPool[slotIdx].get();
+            if (out == nullptr && slotIdx != 0)
+                out = midiOutPool[0].get();
+
+            if (out != nullptr)
+                out->sendMessageNow(juce::MidiMessage(ev.data, ev.size));
         }
     };
 
     if (scope.blockSize1 > 0) sendRange(scope.startIndex1, scope.blockSize1);
     if (scope.blockSize2 > 0) sendRange(scope.startIndex2, scope.blockSize2);
+}
+
+std::vector<ChromaSamplerAudioProcessor::RoutedMidiOutEvent> ChromaSamplerAudioProcessor::drainPendingMidiOutputForTesting()
+{
+    std::vector<RoutedMidiOutEvent> result;
+    const int numReady = midiOutFifo.getNumReady();
+    if (numReady <= 0)
+        return result;
+
+    result.reserve(static_cast<size_t>(numReady));
+    const auto scope = midiOutFifo.read(numReady);
+    for (int i = 0; i < scope.blockSize1; ++i)
+        result.push_back(midiOutBuffer[static_cast<size_t>(scope.startIndex1 + i)]);
+    for (int i = 0; i < scope.blockSize2; ++i)
+        result.push_back(midiOutBuffer[static_cast<size_t>(scope.startIndex2 + i)]);
+    return result;
 }
 
 juce::String ChromaSamplerAudioProcessor::getSupportedAudioWildcard() const
@@ -639,6 +1088,11 @@ void ChromaSamplerAudioProcessor::getStateInformation(juce::MemoryBlock& destDat
             zt.setProperty("reverse", z.reverse, nullptr);
             zt.setProperty("tune", z.tuneSemitones, nullptr);
             zt.setProperty("gainDb", z.gainDb, nullptr);
+            zt.setProperty("outputMode", chroma::zoneOutputModeToString(z.outputMode), nullptr);
+            zt.setProperty("midiOutDeviceName", z.midiOutDeviceName, nullptr);
+            zt.setProperty("midiOutChannel", z.midiOutChannel, nullptr);
+            zt.setProperty("midiTranspose", z.midiTranspose, nullptr);
+            zt.setProperty("midiProgram", z.midiProgram, nullptr);
             zonesTree.addChild(zt, -1, nullptr);
         }
     }
@@ -680,18 +1134,23 @@ void ChromaSamplerAudioProcessor::setStateInformation(const void* data, int size
                 continue;
 
             chroma::SampleZone z;
-            z.id            = static_cast<int>(zt.getProperty("id", i + 1));
-            z.name          = zt.getProperty("name", "Zone " + juce::String(i + 1)).toString();
-            z.lowNote       = std::clamp(static_cast<int>(zt.getProperty("lowNote", 0)), 0, 127);
-            z.highNote      = std::clamp(static_cast<int>(zt.getProperty("highNote", 127)), z.lowNote, 127);
-            z.rootNote      = std::clamp(static_cast<int>(zt.getProperty("rootNote", 60)), 0, 127);
-            z.sampleIn      = std::clamp(static_cast<float>(zt.getProperty("sampleIn", 0.0f)), 0.0f, 1.0f);
-            z.sampleOut     = std::clamp(static_cast<float>(zt.getProperty("sampleOut", 1.0f)), 0.0f, 1.0f);
-            z.loopEnabled   = static_cast<bool>(zt.getProperty("loopEnabled", false));
-            z.loopCrossfade = std::clamp(static_cast<float>(zt.getProperty("loopCrossfade", 0.05f)), 0.0f, 0.45f);
-            z.reverse       = static_cast<bool>(zt.getProperty("reverse", false));
-            z.tuneSemitones = std::clamp(static_cast<float>(zt.getProperty("tune", 0.0f)), -12.0f, 12.0f);
-            z.gainDb        = std::clamp(static_cast<float>(zt.getProperty("gainDb", 0.0f)), -24.0f, 12.0f);
+            z.id                = static_cast<int>(zt.getProperty("id", i + 1));
+            z.name              = zt.getProperty("name", "Zone " + juce::String(i + 1)).toString();
+            z.lowNote           = std::clamp(static_cast<int>(zt.getProperty("lowNote", 0)), 0, 127);
+            z.highNote          = std::clamp(static_cast<int>(zt.getProperty("highNote", 127)), z.lowNote, 127);
+            z.rootNote          = std::clamp(static_cast<int>(zt.getProperty("rootNote", 60)), 0, 127);
+            z.sampleIn          = std::clamp(static_cast<float>(zt.getProperty("sampleIn", 0.0f)), 0.0f, 1.0f);
+            z.sampleOut         = std::clamp(static_cast<float>(zt.getProperty("sampleOut", 1.0f)), 0.0f, 1.0f);
+            z.loopEnabled       = static_cast<bool>(zt.getProperty("loopEnabled", false));
+            z.loopCrossfade     = std::clamp(static_cast<float>(zt.getProperty("loopCrossfade", 0.05f)), 0.0f, 0.45f);
+            z.reverse           = static_cast<bool>(zt.getProperty("reverse", false));
+            z.tuneSemitones     = std::clamp(static_cast<float>(zt.getProperty("tune", 0.0f)), -12.0f, 12.0f);
+            z.gainDb            = std::clamp(static_cast<float>(zt.getProperty("gainDb", 0.0f)), -24.0f, 12.0f);
+            z.outputMode        = chroma::zoneOutputModeFromString(zt.getProperty("outputMode", "audio").toString());
+            z.midiOutDeviceName = zt.getProperty("midiOutDeviceName", "").toString();
+            z.midiOutChannel    = std::clamp(static_cast<int>(zt.getProperty("midiOutChannel", 1)), 1, 16);
+            z.midiTranspose     = std::clamp(static_cast<int>(zt.getProperty("midiTranspose", 0)), -24, 24);
+            z.midiProgram       = std::clamp(static_cast<int>(zt.getProperty("midiProgram", -1)), -1, 127);
             maxId = std::max(maxId, z.id);
 
             const juce::String filePath = zt.getProperty("filePath", "").toString();
@@ -716,7 +1175,7 @@ void ChromaSamplerAudioProcessor::setStateInformation(const void* data, int size
                                    0,
                                    static_cast<int>(editableZones.size()) - 1);
         selectedZoneIndex.store(sel, std::memory_order_release);
-        publishZonesSnapshot();
+        refreshPerZoneMidiPorts();
         syncSelectedZoneToApvts();
     }
     else if (legacyFilePath.isNotEmpty())
@@ -792,6 +1251,11 @@ bool ChromaSamplerAudioProcessor::saveSetToFile(const juce::File& file, juce::St
             zObj->setProperty("reverse", z.reverse);
             zObj->setProperty("tune", z.tuneSemitones);
             zObj->setProperty("gainDb", z.gainDb);
+            zObj->setProperty("outputMode", chroma::zoneOutputModeToString(z.outputMode));
+            zObj->setProperty("midiOutDeviceName", z.midiOutDeviceName);
+            zObj->setProperty("midiOutChannel", z.midiOutChannel);
+            zObj->setProperty("midiTranspose", z.midiTranspose);
+            zObj->setProperty("midiProgram", z.midiProgram);
 
             if (z.hasValidSample() && (z.sample->filePath.isEmpty() || z.sample->getNumSamples() <= kMaxEmbedFrames))
             {
@@ -911,18 +1375,23 @@ bool ChromaSamplerAudioProcessor::loadSetFromFile(const juce::File& file, juce::
             continue;
 
         chroma::SampleZone z;
-        z.id            = zObj->hasProperty("id") ? static_cast<int>(zObj->getProperty("id")) : (i + 1);
-        z.name          = zObj->hasProperty("name") ? zObj->getProperty("name").toString() : ("Zone " + juce::String(i + 1));
-        z.lowNote       = std::clamp(zObj->hasProperty("lowNote") ? static_cast<int>(zObj->getProperty("lowNote")) : 0, 0, 127);
-        z.highNote      = std::clamp(zObj->hasProperty("highNote") ? static_cast<int>(zObj->getProperty("highNote")) : 127, z.lowNote, 127);
-        z.rootNote      = std::clamp(zObj->hasProperty("rootNote") ? static_cast<int>(zObj->getProperty("rootNote")) : 60, 0, 127);
-        z.sampleIn      = std::clamp(zObj->hasProperty("sampleIn") ? static_cast<float>(zObj->getProperty("sampleIn")) : 0.0f, 0.0f, 1.0f);
-        z.sampleOut     = std::clamp(zObj->hasProperty("sampleOut") ? static_cast<float>(zObj->getProperty("sampleOut")) : 1.0f, 0.0f, 1.0f);
-        z.loopEnabled   = zObj->hasProperty("loopEnabled") ? static_cast<bool>(zObj->getProperty("loopEnabled")) : false;
-        z.loopCrossfade = std::clamp(zObj->hasProperty("loopCrossfade") ? static_cast<float>(zObj->getProperty("loopCrossfade")) : 0.05f, 0.0f, 0.45f);
-        z.reverse       = zObj->hasProperty("reverse") ? static_cast<bool>(zObj->getProperty("reverse")) : false;
-        z.tuneSemitones = std::clamp(zObj->hasProperty("tune") ? static_cast<float>(zObj->getProperty("tune")) : 0.0f, -12.0f, 12.0f);
-        z.gainDb        = std::clamp(zObj->hasProperty("gainDb") ? static_cast<float>(zObj->getProperty("gainDb")) : 0.0f, -24.0f, 12.0f);
+        z.id                = zObj->hasProperty("id") ? static_cast<int>(zObj->getProperty("id")) : (i + 1);
+        z.name              = zObj->hasProperty("name") ? zObj->getProperty("name").toString() : ("Zone " + juce::String(i + 1));
+        z.lowNote           = std::clamp(zObj->hasProperty("lowNote") ? static_cast<int>(zObj->getProperty("lowNote")) : 0, 0, 127);
+        z.highNote          = std::clamp(zObj->hasProperty("highNote") ? static_cast<int>(zObj->getProperty("highNote")) : 127, z.lowNote, 127);
+        z.rootNote          = std::clamp(zObj->hasProperty("rootNote") ? static_cast<int>(zObj->getProperty("rootNote")) : 60, 0, 127);
+        z.sampleIn          = std::clamp(zObj->hasProperty("sampleIn") ? static_cast<float>(zObj->getProperty("sampleIn")) : 0.0f, 0.0f, 1.0f);
+        z.sampleOut         = std::clamp(zObj->hasProperty("sampleOut") ? static_cast<float>(zObj->getProperty("sampleOut")) : 1.0f, 0.0f, 1.0f);
+        z.loopEnabled       = zObj->hasProperty("loopEnabled") ? static_cast<bool>(zObj->getProperty("loopEnabled")) : false;
+        z.loopCrossfade     = std::clamp(zObj->hasProperty("loopCrossfade") ? static_cast<float>(zObj->getProperty("loopCrossfade")) : 0.05f, 0.0f, 0.45f);
+        z.reverse           = zObj->hasProperty("reverse") ? static_cast<bool>(zObj->getProperty("reverse")) : false;
+        z.tuneSemitones     = std::clamp(zObj->hasProperty("tune") ? static_cast<float>(zObj->getProperty("tune")) : 0.0f, -12.0f, 12.0f);
+        z.gainDb            = std::clamp(zObj->hasProperty("gainDb") ? static_cast<float>(zObj->getProperty("gainDb")) : 0.0f, -24.0f, 12.0f);
+        z.outputMode        = zObj->hasProperty("outputMode") ? chroma::zoneOutputModeFromString(zObj->getProperty("outputMode").toString()) : chroma::ZoneOutputMode::AudioOnly;
+        z.midiOutDeviceName = zObj->hasProperty("midiOutDeviceName") ? zObj->getProperty("midiOutDeviceName").toString() : juce::String();
+        z.midiOutChannel    = std::clamp(zObj->hasProperty("midiOutChannel") ? static_cast<int>(zObj->getProperty("midiOutChannel")) : 1, 1, 16);
+        z.midiTranspose     = std::clamp(zObj->hasProperty("midiTranspose") ? static_cast<int>(zObj->getProperty("midiTranspose")) : 0, -24, 24);
+        z.midiProgram       = std::clamp(zObj->hasProperty("midiProgram") ? static_cast<int>(zObj->getProperty("midiProgram")) : -1, -1, 127);
         maxId = std::max(maxId, z.id);
 
         const juce::String filePath = zObj->getProperty("filePath").toString();
@@ -986,9 +1455,10 @@ bool ChromaSamplerAudioProcessor::loadSetFromFile(const juce::File& file, juce::
                                0,
                                static_cast<int>(editableZones.size()) - 1);
     selectedZoneIndex.store(sel, std::memory_order_release);
-    publishZonesSnapshot();
+    refreshPerZoneMidiPorts();
     syncSelectedZoneToApvts();
     garbageCollectRetiredSamples();
+    sendAllZoneProgramChanges();
 
     errorMessage.clear();
     return true;

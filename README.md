@@ -6,13 +6,15 @@ Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con 
 
 ## Funzionalità principali
 
-- **Routing MIDI (MIDI IN / MIDI OUT / Canale 1–16)**:
-  - Scegli il dispositivo **MIDI IN** sorgente e l'**apparecchio MIDI OUT da pilotare** (synth hardware, expander, interfacce USB-MIDI o porte virtuali IAC/loopMIDI) con selezione del **Canale MIDI (`CH 1–16`)** e pulsante **Scan** per rilevare al volo nuovi dispositivi collegati.
-  - Tutte le note suonate da tastiera a schermo, tastiera PC o controller MIDI vengono inoltrate in tempo reale (lock-free nel plugin C++ e via Web MIDI nella versione Standalone HTML) all'apparecchio MIDI scelto.
+- **Routing MIDI Multi-Zona & Multi-Dispositivo (`MIDI IN` / `MIDI OUT` / `PANIC`)**:
+  - **3 modalità per ogni singola zona (`MODE`)**: **`Solo Audio`** (campione interno), **`Solo MIDI`** (pilota solo hardware/synth esterni nell'intervallo `LOW–HIGH`, senza caricare campioni) e **`Audio + MIDI`** (suona in layer campione interno + synth esterno).
+  - **Porta MIDI OUT globale + override per zona (`PORT`) e Canale dedicato (`CH 1–16`)**: pilota uno o più synth/expander USB contemporaneamente su zone diverse; se uno strumento salvato in un `.chromaset` non è collegato, la zona effettua automaticamente il fallback alla porta MIDI OUT globale.
+  - **Trasposizione (`TRANSP`: `-24/+24` semitoni) e Program Change (`PC`: `Off` o `0–127`)**: inviato automaticamente al caricamento del Set e richiamabile al volo con **`Send PC`**.
+  - **Sicurezza Live**: velocity originale (`1–127`), inoltro deduplicato di Sustain (`CC64`), Pitch Bend e Mod Wheel (`CC1`), tracking anti-note incastrate su cambi live e pulsante **`PANIC`** (silenzia subito audio e invia `Sustain Off` + `All Notes Off` su tutte le porte MIDI OUT).
 - **Indicatore di Memoria Satura (`RAM` Meter)**:
   - Barra live in tempo reale della memoria RAM occupata dai campioni audio rispetto al budget consigliato (`512 MB` desktop, `256 MB` mobile in Standalone Web), con 3 stati visivi: **verde** normale (`< 70%`), **ambra `RAM ALTA`** (`>= 70%`) e **rosso lampeggiante `MEMORIA SATURA!`** (`>= 90%`).
 - **Salvataggio e Richiamo Set (`.chromaset`)**:
-  - Pulsanti **Save Set** / **Load Set** per salvare e richiamare in qualsiasi momento l'intero schema multi-zona (tutte le zone, intervalli `LOW–HIGH`, `Root`, `In/Out`, `Loop`, `Reverse`, `ADSR`, `Filtro`, `Velocity` e campioni audio incorporati in WAV Base64 — **100% compatibile tra plugin C++ VST3/AU e Standalone HTML**).
+  - Pulsanti **Save Set** / **Load Set** per salvare e richiamare in qualsiasi momento l'intero schema multi-zona (tutte le zone, intervalli `LOW–HIGH`, `Root`, `In/Out`, `Loop`, `Reverse`, `ADSR`, `Filtro`, `Velocity`, **routing MIDI OUT per zona** e campioni audio incorporati in WAV Base64 — **100% compatibile tra plugin C++ VST3/AU e Standalone HTML**).
 - **Multi-Zone Key Mapping (Split & Layer fino a 16 zone)**:
   - Carica più campioni audio in zone separate, ciascuna con il proprio intervallo di note **`LOW – HIGH`**, **`Root Note`**, **`Tune`**, **`Volume`**, **`In/Out`**, **`Loop + Crossfade`** e **`Reverse`**.
   - Barra **Keyzone interattiva** sopra la tastiera MIDI con colori distinti per zona e bordi sinistro/destro trascinabili per impostare gli intervalli a vista (supporta sia tastiera divisa in split sia layer sovrapposti).

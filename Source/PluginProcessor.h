@@ -76,6 +76,11 @@ public:
     int getSelectedZoneId() const noexcept { return selectedZoneId.load(std::memory_order_acquire); }
     void setZoneRange(int index, int lowNote, int highNote);
     void setZoneGainDb(int index, float gainDb);
+    void setZoneOutputMode(int index, chroma::ZoneOutputMode mode);
+    void setZoneMidiOutDeviceName(int index, const juce::String& deviceName);
+    void setZoneMidiOutChannel(int index, int channel1To16);
+    void setZoneMidiTranspose(int index, int semitonesMinus24ToPlus24);
+    void setZoneMidiProgram(int index, int programMinus1To127);
 
     bool loadSampleForZone(int index,
                            const juce::File& file,
@@ -100,21 +105,41 @@ public:
     float getMemoryUsageRatio() const noexcept;
     bool isMemorySaturated() const noexcept { return getMemoryUsageRatio() >= kMemorySaturatedRatio; }
 
-    // Hardware / Virtual MIDI Device routing (MIDI IN selector + MIDI OUT target device to drive)
+    // Hardware / Virtual MIDI Device routing (MIDI IN selector + Global & Per-Zone MIDI OUT)
+    static constexpr int kMaxMidiOutPorts = kMaxZones + 1; // slot 0 = global default, 1..16 = per-zone overrides
+
+    struct RoutedMidiOutEvent
+    {
+        uint8_t data[3] { 0, 0, 0 };
+        int size = 0;
+        uint8_t portSlot = 0;
+    };
+
     juce::Array<juce::MidiDeviceInfo> getAvailableMidiInputs() const;
     juce::Array<juce::MidiDeviceInfo> getAvailableMidiOutputs() const;
     bool selectMidiInputDevice(const juce::String& deviceIdentifier);   // empty = Host / None
-    bool selectMidiOutputDevice(const juce::String& deviceIdentifier);  // empty = Off
+    bool selectMidiOutputDevice(const juce::String& deviceIdentifier);  // empty = Off (Global Default)
     juce::String getSelectedMidiInputIdentifier() const { return selectedMidiInputId; }
     juce::String getSelectedMidiOutputIdentifier() const { return selectedMidiOutputId; }
     void setMidiOutputChannel(int channel1To16) noexcept;
     int getMidiOutputChannel() const noexcept { return midiOutputChannel.load(std::memory_order_relaxed); }
 
+    void refreshPerZoneMidiPorts();
+    juce::String getMissingMidiDevicesSummary() const { return missingMidiDevicesSummary; }
+    void sendProgramChangeForZone(int index);
+    void sendAllZoneProgramChanges();
+    void triggerPanic();
+
     /**
      * Drains queued MIDI messages from the audio thread and transmits them to the
-     * selected external MIDI output device. Call periodically on the message thread.
+     * selected external MIDI output device(s). Call periodically on the message thread.
      */
     void flushPendingMidiOutput();
+
+    /**
+     * Drains queued MIDI messages without requiring hardware devices (used by unit tests).
+     */
+    std::vector<RoutedMidiOutEvent> drainPendingMidiOutputForTesting();
 
     /**
      * Frees previously replaced sample buffers and zone maps that are no longer
@@ -138,30 +163,44 @@ private:
     void handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message) override;
     void publishZonesSnapshot();
     void syncSelectedZoneToApvts();
-    void enqueueMidiOutMessage(const juce::MidiMessage& msg) noexcept;
+    void enqueueMidiOutMessage(const juce::MidiMessage& msg, uint8_t portSlot) noexcept;
+    void routeMidiOutInProcessBlock(const juce::MidiBuffer& midiMessages,
+                                    const chroma::ZoneListPtr& zonesForBlock) noexcept;
+    void flushActiveMidiOutNotesInProcessBlock(const chroma::ZoneListPtr& zonesForBlock) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     chroma::SamplerEngine engine;
     juce::AudioFormatManager formatManager;
     juce::MidiKeyboardState keyboardState;
 
-    // External MIDI device selection
+    // External MIDI device selection (slot 0 = global default, 1..16 = per-zone override devices)
     std::unique_ptr<juce::MidiInput> midiInputDevice;
-    std::unique_ptr<juce::MidiOutput> midiOutputDevice;
     juce::String selectedMidiInputId;
     juce::String selectedMidiOutputId;
-    std::atomic<int> midiOutputChannel { 1 }; // 1..16
-    std::atomic<bool> hasMidiOutputDevice { false };
+    juce::String selectedMidiOutputName;
+    std::array<std::unique_ptr<juce::MidiOutput>, kMaxMidiOutPorts> midiOutPool;
+    std::array<juce::String, kMaxMidiOutPorts> midiOutSlotDeviceIds;
+    std::array<juce::String, kMaxMidiOutPorts> midiOutSlotDeviceNames;
+    juce::String missingMidiDevicesSummary;
+    std::atomic<int> midiOutputChannel { 1 }; // 1..16 default channel for new zones
+    std::atomic<bool> panicRequested { false };
 
-    // Lock-free FIFO for forwarding MIDI events from processBlock to MidiOutput
-    struct RawMidiEvent
-    {
-        uint8_t data[3] { 0, 0, 0 };
-        int size = 0;
-    };
-    static constexpr int kMidiOutFifoSize = 256;
+    // Lock-free FIFO for forwarding MIDI events from processBlock to MidiOutput pool
+    static constexpr int kMidiOutFifoSize = 512;
     juce::AbstractFifo midiOutFifo { kMidiOutFifoSize };
-    std::array<RawMidiEvent, kMidiOutFifoSize> midiOutBuffer;
+    std::array<RoutedMidiOutEvent, kMidiOutFifoSize> midiOutBuffer;
+
+    // Audio-thread anti-stuck-note tracker (zero heap allocations)
+    struct ActiveMidiOutNote
+    {
+        bool active = false;
+        uint8_t sourceNote = 0;
+        uint8_t sentNote = 0;
+        uint8_t channel = 1;
+        uint8_t portSlot = 0;
+    };
+    static constexpr int kMaxTrackedMidiOutNotes = 128;
+    std::array<ActiveMidiOutNote, kMaxTrackedMidiOutNotes> activeMidiOutNotes {};
 
     // Message-thread authoritative zone list + real-time immutable snapshot
     chroma::ZoneList editableZones;

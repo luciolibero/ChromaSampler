@@ -216,18 +216,26 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     };
     styleMiniLabel(midiInLabel);
     styleMiniLabel(midiOutLabel);
-    styleMiniLabel(midiChLabel);
     styleMiniLabel(zoneLabel);
     styleMiniLabel(lowNoteLabel);
     styleMiniLabel(highNoteLabel);
     styleMiniLabel(zoneVolLabel);
+    styleMiniLabel(zoneModeLabel);
+    styleMiniLabel(zoneMidiPortLabel);
+    styleMiniLabel(zoneMidiChLabel);
+    styleMiniLabel(zoneMidiTranspLabel);
+    styleMiniLabel(zoneMidiPcLabel);
     addAndMakeVisible(midiInLabel);
     addAndMakeVisible(midiOutLabel);
-    addAndMakeVisible(midiChLabel);
     addAndMakeVisible(zoneLabel);
     addAndMakeVisible(lowNoteLabel);
     addAndMakeVisible(highNoteLabel);
     addAndMakeVisible(zoneVolLabel);
+    addAndMakeVisible(zoneModeLabel);
+    addAndMakeVisible(zoneMidiPortLabel);
+    addAndMakeVisible(zoneMidiChLabel);
+    addAndMakeVisible(zoneMidiTranspLabel);
+    addAndMakeVisible(zoneMidiPcLabel);
 
     midiInBox.setTooltip("Scegli il controller MIDI in ingresso (oppure Host DAW)");
     midiInBox.onChange = [this]
@@ -241,7 +249,7 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     };
     addAndMakeVisible(midiInBox);
 
-    midiOutBox.setTooltip("Scegli l'apparecchio MIDI esterno da pilotare");
+    midiOutBox.setTooltip("Apparecchio MIDI OUT globale (default usato dalle zone impostate su Globale)");
     midiOutBox.onChange = [this]
     {
         if (isUpdatingMidiUi) return;
@@ -250,22 +258,24 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
             audioProcessor.selectMidiOutputDevice({});
         else if (idx - 1 < cachedMidiOutputs.size())
             audioProcessor.selectMidiOutputDevice(cachedMidiOutputs[idx - 1].identifier);
+        refreshSampleDisplay();
     };
     addAndMakeVisible(midiOutBox);
 
-    for (int ch = 1; ch <= 16; ++ch)
-        midiChBox.addItem("Ch " + juce::String(ch), ch);
-    midiChBox.setSelectedId(audioProcessor.getMidiOutputChannel(), juce::dontSendNotification);
-    midiChBox.setTooltip("Canale MIDI inviato all'apparecchio MIDI OUT (1-16)");
-    midiChBox.onChange = [this]
-    {
-        audioProcessor.setMidiOutputChannel(midiChBox.getSelectedId());
-    };
-    addAndMakeVisible(midiChBox);
-
     refreshMidiButton.setTooltip("Aggiorna elenco periferiche MIDI collegate");
-    refreshMidiButton.onClick = [this] { refreshMidiDeviceLists(); };
+    refreshMidiButton.onClick = [this]
+    {
+        audioProcessor.refreshPerZoneMidiPorts();
+        refreshMidiDeviceLists();
+        refreshSampleDisplay();
+    };
     addAndMakeVisible(refreshMidiButton);
+
+    panicButton.setTooltip("PANIC: silenzia subito tutte le voci audio e invia Sustain Off + All Notes Off su tutte le porte MIDI OUT");
+    panicButton.setColour(juce::TextButton::buttonColourId, chroma::Theme::accentRed.withAlpha(0.24f));
+    panicButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xfffecaca));
+    panicButton.onClick = [this] { audioProcessor.triggerPanic(); };
+    addAndMakeVisible(panicButton);
 
     memoryGauge.setTooltip("Memoria RAM campioni caricati (avviso >= 70%, MEMORIA SATURA >= 90%)");
     addAndMakeVisible(memoryGauge);
@@ -332,6 +342,92 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
                                      static_cast<float>(zoneVolSlider.getValue()));
     };
     addAndMakeVisible(zoneVolSlider);
+
+    // Per-zone MIDI OUT routing row
+    zoneModeBox.addItem("Solo Audio", 1);
+    zoneModeBox.addItem("Solo MIDI", 2);
+    zoneModeBox.addItem("Audio + MIDI", 3);
+    zoneModeBox.setTooltip("Modalità uscita della zona selezionata: Solo Audio, Solo MIDI (hardware esterno) o Audio + MIDI");
+    zoneModeBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        const int id = zoneModeBox.getSelectedId();
+        const auto mode = (id == 2) ? chroma::ZoneOutputMode::MidiOnly
+                        : (id == 3) ? chroma::ZoneOutputMode::AudioAndMidi
+                                    : chroma::ZoneOutputMode::AudioOnly;
+        audioProcessor.setZoneOutputMode(audioProcessor.getSelectedZoneIndex(), mode);
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(zoneModeBox);
+
+    zoneMidiPortBox.setTooltip("Dispositivo MIDI OUT per questa zona (Globale usa la porta selezionata in alto)");
+    zoneMidiPortBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        const int id = zoneMidiPortBox.getSelectedId();
+        if (id <= 1)
+        {
+            audioProcessor.setZoneMidiOutDeviceName(audioProcessor.getSelectedZoneIndex(), {});
+        }
+        else if (id >= 2 && (id - 2) < cachedMidiOutputs.size())
+        {
+            audioProcessor.setZoneMidiOutDeviceName(audioProcessor.getSelectedZoneIndex(),
+                                                    cachedMidiOutputs[id - 2].name);
+        }
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(zoneMidiPortBox);
+
+    for (int ch = 1; ch <= 16; ++ch)
+        zoneMidiChBox.addItem("Ch " + juce::String(ch), ch);
+    zoneMidiChBox.setTooltip("Canale MIDI OUT (1-16) per questa zona");
+    zoneMidiChBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        audioProcessor.setZoneMidiOutChannel(audioProcessor.getSelectedZoneIndex(),
+                                             zoneMidiChBox.getSelectedId());
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(zoneMidiChBox);
+
+    for (int st = -24; st <= 24; ++st)
+    {
+        juce::String lbl = (st > 0 ? "+" : "") + juce::String(st) + " st";
+        if (st == -24) lbl = "-24 (-2 Oct)";
+        else if (st == -12) lbl = "-12 (-1 Oct)";
+        else if (st == 0) lbl = "0 st";
+        else if (st == 12) lbl = "+12 (+1 Oct)";
+        else if (st == 24) lbl = "+24 (+2 Oct)";
+        zoneMidiTranspBox.addItem(lbl, st + 25); // IDs 1..49
+    }
+    zoneMidiTranspBox.setTooltip("Trasposizione MIDI in uscita per questa zona (-24/+24 semitoni)");
+    zoneMidiTranspBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        const int st = zoneMidiTranspBox.getSelectedId() - 25;
+        audioProcessor.setZoneMidiTranspose(audioProcessor.getSelectedZoneIndex(), st);
+    };
+    addAndMakeVisible(zoneMidiTranspBox);
+
+    zoneMidiPcBox.addItem("Off", 1);
+    for (int pc = 0; pc <= 127; ++pc)
+        zoneMidiPcBox.addItem("PC " + juce::String(pc), pc + 2); // IDs 2..129
+    zoneMidiPcBox.setTooltip("Program Change (0-127) inviato automaticamente al caricamento del Set");
+    zoneMidiPcBox.onChange = [this]
+    {
+        if (isUpdatingZoneUi) return;
+        const int pc = zoneMidiPcBox.getSelectedId() - 2; // -1 = Off, 0..127
+        audioProcessor.setZoneMidiProgram(audioProcessor.getSelectedZoneIndex(), pc);
+        refreshSampleDisplay();
+    };
+    addAndMakeVisible(zoneMidiPcBox);
+
+    sendPcButton.setTooltip("Invia subito il Program Change impostato per questa zona");
+    sendPcButton.onClick = [this]
+    {
+        audioProcessor.sendProgramChangeForZone(audioProcessor.getSelectedZoneIndex());
+    };
+    addAndMakeVisible(sendPcButton);
 
     // Waveform display
     addAndMakeVisible(waveformDisplay);
@@ -432,12 +528,12 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     midiKeyboard.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, chroma::Theme::accentCyan.withAlpha(0.75f));
     addAndMakeVisible(midiKeyboard);
 
-    refreshSampleDisplay();
     refreshMidiDeviceLists();
+    refreshSampleDisplay();
 
     setResizable(true, true);
-    setResizeLimits(920, 640, 1540, 980);
-    setSize(1080, 716);
+    setResizeLimits(920, 670, 1540, 1020);
+    setSize(1080, 752);
 
     startTimerHz(60);
 }
@@ -540,6 +636,29 @@ void ChromaSamplerAudioProcessorEditor::handleSampleFileSelected(const juce::Fil
     refreshSampleDisplay();
 }
 
+void ChromaSamplerAudioProcessorEditor::refreshZoneMidiPortBox(const juce::String& savedDeviceName)
+{
+    zoneMidiPortBox.clear(juce::dontSendNotification);
+    zoneMidiPortBox.addItem("Globale (Default)", 1);
+
+    int selectedId = 1;
+    for (int i = 0; i < cachedMidiOutputs.size(); ++i)
+    {
+        zoneMidiPortBox.addItem(cachedMidiOutputs[i].name, i + 2);
+        if (savedDeviceName.isNotEmpty() && cachedMidiOutputs[i].name == savedDeviceName)
+            selectedId = i + 2;
+    }
+
+    if (savedDeviceName.isNotEmpty() && selectedId == 1)
+    {
+        const int offlineId = cachedMidiOutputs.size() + 2;
+        zoneMidiPortBox.addItem("! " + savedDeviceName + " (Offline -> Globale)", offlineId);
+        selectedId = offlineId;
+    }
+
+    zoneMidiPortBox.setSelectedId(selectedId, juce::dontSendNotification);
+}
+
 void ChromaSamplerAudioProcessorEditor::refreshSampleDisplay()
 {
     lastObservedSampleCounter = audioProcessor.getSampleChangeCounter();
@@ -553,8 +672,15 @@ void ChromaSamplerAudioProcessorEditor::refreshSampleDisplay()
         for (size_t i = 0; i < zones->size(); ++i)
         {
             const auto& z = (*zones)[i];
+            juce::String modeBadge;
+            if (z.outputMode == chroma::ZoneOutputMode::MidiOnly)
+                modeBadge = " (MIDI Ch" + juce::String(z.midiOutChannel) + ")";
+            else if (z.outputMode == chroma::ZoneOutputMode::AudioAndMidi)
+                modeBadge = " (A+M Ch" + juce::String(z.midiOutChannel) + ")";
+
             const juce::String label = "Z" + juce::String(i + 1) + ": " + z.name
-                + " [" + chroma::formatMidiNoteName(z.lowNote) + " - " + chroma::formatMidiNoteName(z.highNote) + "]";
+                + " [" + chroma::formatMidiNoteName(z.lowNote) + " - " + chroma::formatMidiNoteName(z.highNote) + "]"
+                + modeBadge;
             zoneSelectorBox.addItem(label, static_cast<int>(i) + 1);
         }
 
@@ -566,11 +692,49 @@ void ChromaSamplerAudioProcessorEditor::refreshSampleDisplay()
             highNoteBox.setSelectedId(z.highNote + 1, juce::dontSendNotification);
             zoneVolSlider.setValue(z.gainDb, juce::dontSendNotification);
 
+            const int modeId = (z.outputMode == chroma::ZoneOutputMode::MidiOnly) ? 2
+                             : (z.outputMode == chroma::ZoneOutputMode::AudioAndMidi) ? 3
+                                                                                      : 1;
+            zoneModeBox.setSelectedId(modeId, juce::dontSendNotification);
+            refreshZoneMidiPortBox(z.midiOutDeviceName);
+            zoneMidiChBox.setSelectedId(std::clamp(z.midiOutChannel, 1, 16), juce::dontSendNotification);
+            zoneMidiTranspBox.setSelectedId(std::clamp(z.midiTranspose, -24, 24) + 25, juce::dontSendNotification);
+            zoneMidiPcBox.setSelectedId(std::clamp(z.midiProgram, -1, 127) + 2, juce::dontSendNotification);
+
+            const bool midiActive = z.sendsMidiOut();
+            zoneMidiPortBox.setEnabled(midiActive);
+            zoneMidiChBox.setEnabled(midiActive);
+            zoneMidiTranspBox.setEnabled(midiActive);
+            zoneMidiPcBox.setEnabled(midiActive);
+            sendPcButton.setEnabled(midiActive && z.midiProgram >= 0);
+
             waveformDisplay.setSample(z.sample);
-            if (z.sample && z.sample->isValid())
-                fileInfoLabel.setText("Z" + juce::String(selIdx + 1) + " • " + z.sample->displayName, juce::dontSendNotification);
+
+            const auto missingNotice = audioProcessor.getMissingMidiDevicesSummary();
+            if (z.outputMode == chroma::ZoneOutputMode::MidiOnly)
+            {
+                const juce::String portName = z.midiOutDeviceName.isEmpty() ? "Globale" : z.midiOutDeviceName;
+                juce::String txt = "Z" + juce::String(selIdx + 1) + " • Solo MIDI (" + portName + " Ch " + juce::String(z.midiOutChannel) + ")";
+                if (missingNotice.isNotEmpty())
+                    txt += " • " + missingNotice;
+                fileInfoLabel.setColour(juce::Label::textColourId, missingNotice.isNotEmpty() ? chroma::Theme::accentAmber : chroma::Theme::accentCyan);
+                fileInfoLabel.setText(txt, juce::dontSendNotification);
+            }
+            else if (z.sample && z.sample->isValid())
+            {
+                juce::String txt = "Z" + juce::String(selIdx + 1) + " • " + z.sample->displayName;
+                if (z.outputMode == chroma::ZoneOutputMode::AudioAndMidi)
+                    txt += " + MIDI Ch " + juce::String(z.midiOutChannel);
+                if (missingNotice.isNotEmpty())
+                    txt += " • " + missingNotice;
+                fileInfoLabel.setColour(juce::Label::textColourId, missingNotice.isNotEmpty() ? chroma::Theme::accentAmber : chroma::Theme::textSecondary);
+                fileInfoLabel.setText(txt, juce::dontSendNotification);
+            }
             else
+            {
+                fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::textSecondary);
                 fileInfoLabel.setText("Z" + juce::String(selIdx + 1) + " • No sample loaded", juce::dontSendNotification);
+            }
         }
 
         removeZoneButton.setEnabled(zones->size() > 1);
@@ -601,7 +765,7 @@ void ChromaSamplerAudioProcessorEditor::refreshMidiDeviceLists()
 
     const auto currentOutId = audioProcessor.getSelectedMidiOutputIdentifier();
     midiOutBox.clear(juce::dontSendNotification);
-    midiOutBox.addItem("Off (Solo Audio)", 1);
+    midiOutBox.addItem("Off (Nessun Default)", 1);
     int selectedOutItem = 1;
     for (int i = 0; i < cachedMidiOutputs.size(); ++i)
     {
@@ -689,6 +853,16 @@ void ChromaSamplerAudioProcessorEditor::paint(juce::Graphics& g)
         g.drawRoundedRectangle(box.toFloat().reduced(0.5f), 8.0f, 1.0f);
     }
 
+    // Subtle divider between Zone row 1 (range/volume) and row 2 (per-zone MIDI OUT)
+    if (zoneBarBounds.getHeight() >= 56)
+    {
+        const float divY = static_cast<float>(zoneBarBounds.getY() + 34);
+        g.setColour(chroma::Theme::panelBorder.withAlpha(0.75f));
+        g.drawHorizontalLine(static_cast<int>(divY),
+                             static_cast<float>(zoneBarBounds.getX() + 8),
+                             static_cast<float>(zoneBarBounds.getRight() - 8));
+    }
+
     auto drawCard = [&](const juce::Rectangle<int>& card, const juce::String& title, juce::Colour accent)
     {
         const auto rf = card.toFloat();
@@ -755,44 +929,69 @@ void ChromaSamplerAudioProcessorEditor::resized()
         auto m = midiMemBarBounds.reduced(8, 4);
         midiInLabel.setBounds(m.removeFromLeft(46));
         m.removeFromLeft(4);
-        midiInBox.setBounds(m.removeFromLeft(165));
+        midiInBox.setBounds(m.removeFromLeft(170));
         m.removeFromLeft(10);
         midiOutLabel.setBounds(m.removeFromLeft(56));
         m.removeFromLeft(4);
-        midiOutBox.setBounds(m.removeFromLeft(185));
-        m.removeFromLeft(6);
-        midiChLabel.setBounds(m.removeFromLeft(22));
-        m.removeFromLeft(4);
-        midiChBox.setBounds(m.removeFromLeft(64));
+        midiOutBox.setBounds(m.removeFromLeft(190));
         m.removeFromLeft(6);
         refreshMidiButton.setBounds(m.removeFromLeft(48));
+        m.removeFromLeft(6);
+        panicButton.setBounds(m.removeFromLeft(58));
 
         memoryGauge.setBounds(m.removeFromRight(std::min(250, std::max(170, m.getWidth() - 10))));
     }
 
     area.removeFromTop(pad);
 
-    // 2. Multi-Zone Toolbar
-    zoneBarBounds = area.removeFromTop(36);
+    // 2. Multi-Zone Toolbar (2 compact rows: Zone/Range + Per-Zone MIDI OUT)
+    zoneBarBounds = area.removeFromTop(68);
     {
-        auto z = zoneBarBounds.reduced(8, 5);
-        zoneLabel.setBounds(z.removeFromLeft(38));
-        z.removeFromLeft(4);
-        zoneSelectorBox.setBounds(z.removeFromLeft(240));
-        z.removeFromLeft(6);
-        addZoneButton.setBounds(z.removeFromLeft(88));
-        z.removeFromLeft(4);
-        removeZoneButton.setBounds(z.removeFromLeft(42));
+        auto fullZ = zoneBarBounds.reduced(8, 4);
+        auto row1 = fullZ.removeFromTop(26);
+        fullZ.removeFromTop(8);
+        auto row2 = fullZ.removeFromTop(26);
 
-        // Right-aligned range & zone volume controls
-        zoneVolSlider.setBounds(z.removeFromRight(130));
-        zoneVolLabel.setBounds(z.removeFromRight(44));
-        z.removeFromRight(8);
-        highNoteBox.setBounds(z.removeFromRight(92));
-        highNoteLabel.setBounds(z.removeFromRight(36));
-        z.removeFromRight(8);
-        lowNoteBox.setBounds(z.removeFromRight(92));
-        lowNoteLabel.setBounds(z.removeFromRight(34));
+        // Row 1: Zone selector, Add/Del, LOW/HIGH range, Zone Volume
+        zoneLabel.setBounds(row1.removeFromLeft(38));
+        row1.removeFromLeft(4);
+        zoneSelectorBox.setBounds(row1.removeFromLeft(255));
+        row1.removeFromLeft(6);
+        addZoneButton.setBounds(row1.removeFromLeft(88));
+        row1.removeFromLeft(4);
+        removeZoneButton.setBounds(row1.removeFromLeft(42));
+
+        zoneVolSlider.setBounds(row1.removeFromRight(130));
+        zoneVolLabel.setBounds(row1.removeFromRight(44));
+        row1.removeFromRight(8);
+        highNoteBox.setBounds(row1.removeFromRight(92));
+        highNoteLabel.setBounds(row1.removeFromRight(36));
+        row1.removeFromRight(8);
+        lowNoteBox.setBounds(row1.removeFromRight(92));
+        lowNoteLabel.setBounds(row1.removeFromRight(34));
+
+        // Row 2: Per-zone MIDI OUT routing (MODE, PORT, CH, TRANSP, PC, Send PC)
+        zoneModeLabel.setBounds(row2.removeFromLeft(38));
+        row2.removeFromLeft(4);
+        zoneModeBox.setBounds(row2.removeFromLeft(112));
+        row2.removeFromLeft(8);
+        zoneMidiPortLabel.setBounds(row2.removeFromLeft(36));
+        row2.removeFromLeft(4);
+        zoneMidiPortBox.setBounds(row2.removeFromLeft(205));
+        row2.removeFromLeft(8);
+        zoneMidiChLabel.setBounds(row2.removeFromLeft(22));
+        row2.removeFromLeft(4);
+        zoneMidiChBox.setBounds(row2.removeFromLeft(66));
+        row2.removeFromLeft(8);
+        zoneMidiTranspLabel.setBounds(row2.removeFromLeft(48));
+        row2.removeFromLeft(4);
+        zoneMidiTranspBox.setBounds(row2.removeFromLeft(108));
+        row2.removeFromLeft(8);
+        zoneMidiPcLabel.setBounds(row2.removeFromLeft(22));
+        row2.removeFromLeft(4);
+        zoneMidiPcBox.setBounds(row2.removeFromLeft(84));
+        row2.removeFromLeft(6);
+        sendPcButton.setBounds(row2.removeFromLeft(64));
     }
 
     area.removeFromTop(pad);

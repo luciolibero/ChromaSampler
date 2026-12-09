@@ -728,6 +728,178 @@ void testMemoryTelemetryAndMidiConfig()
     check(proc.selectMidiOutputDevice({}), "Clearing MIDI output device succeeds");
 }
 
+void testPerZoneMidiOutRoutingAndPanic()
+{
+    ChromaSamplerAudioProcessor proc;
+    proc.prepareToPlay(48000.0, 512);
+
+    // Zone 0: Solo Audio [24..59] with sample
+    proc.setZoneSampleData(0, makeConstantSample(4096, 0.5f, 48000.0));
+    proc.setZoneRange(0, 24, 59);
+    proc.setZoneOutputMode(0, chroma::ZoneOutputMode::AudioOnly);
+
+    // Zone 1: Solo MIDI [60..96], Channel 3, Transpose +12, Program 42 (even with sample loaded -> must output ZERO audio!)
+    proc.addZone();
+    proc.setZoneSampleData(1, makeConstantSample(4096, 0.8f, 48000.0));
+    proc.setZoneRange(1, 60, 96);
+    proc.setZoneOutputMode(1, chroma::ZoneOutputMode::MidiOnly);
+    proc.setZoneMidiOutChannel(1, 3);
+    proc.setZoneMidiTranspose(1, 12);
+    proc.setZoneMidiProgram(1, 42);
+
+    // Zone 2: Audio + MIDI [60..84], Channel 5, Transpose -12
+    proc.addZone();
+    proc.setZoneSampleData(2, makeConstantSample(4096, 0.4f, 48000.0));
+    proc.setZoneRange(2, 60, 84);
+    proc.setZoneOutputMode(2, chroma::ZoneOutputMode::AudioAndMidi);
+    proc.setZoneMidiOutChannel(2, 5);
+    proc.setZoneMidiTranspose(2, -12);
+    proc.setZoneMidiProgram(2, 17);
+
+    // 1. Playing note 48 (only in Solo Audio Zone 0) -> produces audio, emits ZERO MIDI OUT
+    {
+        juce::AudioBuffer<float> buf(2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<uint8_t>(100)), 0);
+        proc.processBlock(buf, midi);
+        const auto events = proc.drainPendingMidiOutputForTesting();
+        check(events.empty(), "Solo Audio zone emits zero MIDI OUT messages");
+        check(buf.getMagnitude(0, 256) > 0.1f, "Solo Audio zone produces internal audio");
+    }
+
+    // 2. Playing note 90 (ONLY in Solo MIDI Zone 1, outside Zone 2) -> emits MIDI Ch 3 note 102 vel 95, ZERO new audio
+    {
+        proc.triggerPanic();
+        juce::AudioBuffer<float> clearBuf(2, 64);
+        juce::MidiBuffer emptyMidi;
+        proc.processBlock(clearBuf, emptyMidi);
+        proc.drainPendingMidiOutputForTesting();
+
+        juce::AudioBuffer<float> buf(2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 90, static_cast<uint8_t>(95)), 0);
+        proc.processBlock(buf, midi);
+        const auto events = proc.drainPendingMidiOutputForTesting();
+
+        check(buf.getMagnitude(0, 256) < 1e-5f, "Solo MIDI zone produces zero internal audio even with sample present");
+        check(events.size() == 1, "Solo MIDI zone emits exactly 1 Note On event");
+        if (events.size() == 1)
+        {
+            const juce::MidiMessage m(events[0].data, events[0].size);
+            check(m.isNoteOn() && m.getChannel() == 3 && m.getNoteNumber() == 102 && m.getVelocity() == 95,
+                  "Solo MIDI emits Ch 3, transposed note 90+12=102, original velocity 95");
+        }
+
+        // Anti-stuck-note test: change transpose and channel WHILE note 90 is held!
+        proc.setZoneMidiTranspose(1, -24);
+        proc.setZoneMidiOutChannel(1, 9);
+
+        juce::MidiBuffer midiOff;
+        midiOff.addEvent(juce::MidiMessage::noteOff(1, 90, static_cast<uint8_t>(0)), 0);
+        proc.processBlock(buf, midiOff);
+        const auto offEvents = proc.drainPendingMidiOutputForTesting();
+        check(offEvents.size() == 1, "Note Off releases tracked note cleanly");
+        if (offEvents.size() == 1)
+        {
+            const juce::MidiMessage m(offEvents[0].data, offEvents[0].size);
+            check(m.isNoteOff() && m.getChannel() == 3 && m.getNoteNumber() == 102,
+                  "Anti-stuck-note sends Note Off on original Ch 3 / note 102 despite live transpose/channel change");
+        }
+
+        // Restore Zone 1 settings
+        proc.setZoneMidiTranspose(1, 12);
+        proc.setZoneMidiOutChannel(1, 3);
+    }
+
+    // 3. Playing note 60 (overlaps Zone 1 Solo MIDI Ch3 +12 AND Zone 2 Audio+MIDI Ch5 -12)
+    {
+        juce::AudioBuffer<float> buf(2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<uint8_t>(110)), 0);
+        proc.processBlock(buf, midi);
+        const auto events = proc.drainPendingMidiOutputForTesting();
+        check(buf.getMagnitude(0, 256) > 0.1f, "Audio + MIDI zone produces internal audio");
+        check(events.size() == 2, "Overlapping MIDI zones emit 2 separate Note On events");
+        if (events.size() == 2)
+        {
+            const juce::MidiMessage m1(events[0].data, events[0].size);
+            const juce::MidiMessage m2(events[1].data, events[1].size);
+            check(m1.getChannel() == 3 && m1.getNoteNumber() == 72 && m1.getVelocity() == 110,
+                  "Zone 1 emits Ch 3 note 72 (+12)");
+            check(m2.getChannel() == 5 && m2.getNoteNumber() == 48 && m2.getVelocity() == 110,
+                  "Zone 2 emits Ch 5 note 48 (-12)");
+        }
+    }
+
+    // 4. Sustain CC64 & Pitch Bend forwarded to active MIDI channels (Ch 3 & Ch 5)
+    {
+        juce::AudioBuffer<float> buf(2, 128);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 127), 0);
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 12000), 16);
+        proc.processBlock(buf, midi);
+        const auto events = proc.drainPendingMidiOutputForTesting();
+        check(events.size() == 4, "CC64 and Pitch Bend forwarded to both active MIDI channels (2x2=4)");
+    }
+
+    // 5. Panic silences audio voices and flushes Note Off + Sustain Off + All Notes Off
+    {
+        proc.triggerPanic();
+        juce::AudioBuffer<float> buf(2, 128);
+        juce::MidiBuffer empty;
+        proc.processBlock(buf, empty);
+        const auto events = proc.drainPendingMidiOutputForTesting();
+        check(proc.getEngine().getActiveVoiceCount() == 0, "PANIC kills all active internal audio voices");
+        check(buf.getMagnitude(0, 128) < 1e-6f, "PANIC clears output buffer");
+        check(events.size() >= 6, "PANIC emits Note Offs + CC64=0 + CC123=0 for active MIDI zones");
+    }
+
+    // 6. .chromaset persistence round-trip including offline MIDI device fallback + Program Change send
+    {
+        proc.setZoneMidiOutDeviceName(1, "Roland Phantom Synth X");
+        const juce::File setFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                       .getChildFile("chroma_midi_zones_test.chromaset");
+        setFile.deleteFile();
+        juce::String err;
+        check(proc.saveSetToFile(setFile, err), "saveSetToFile persists per-zone MIDI fields");
+
+        ChromaSamplerAudioProcessor reloaded;
+        reloaded.prepareToPlay(48000.0, 512);
+        check(reloaded.loadSetFromFile(setFile, err), "loadSetFromFile restores per-zone MIDI fields");
+
+        auto zs = reloaded.getZonesSnapshot();
+        check(zs != nullptr && zs->size() == 3, "Reloaded set has all 3 zones");
+        if (zs && zs->size() == 3)
+        {
+            check((*zs)[0].outputMode == chroma::ZoneOutputMode::AudioOnly, "Zone 0 outputMode restored (AudioOnly)");
+            check((*zs)[1].outputMode == chroma::ZoneOutputMode::MidiOnly, "Zone 1 outputMode restored (MidiOnly)");
+            check((*zs)[1].midiOutDeviceName == "Roland Phantom Synth X", "Zone 1 midiOutDeviceName preserved");
+            check((*zs)[1].midiOutSlot == 0, "Offline Zone 1 MIDI device falls back to global slot 0");
+            check((*zs)[1].midiOutChannel == 3 && (*zs)[1].midiTranspose == 12 && (*zs)[1].midiProgram == 42,
+                  "Zone 1 channel/transpose/program restored");
+            check((*zs)[2].outputMode == chroma::ZoneOutputMode::AudioAndMidi
+                  && (*zs)[2].midiOutChannel == 5 && (*zs)[2].midiTranspose == -12 && (*zs)[2].midiProgram == 17,
+                  "Zone 2 Audio+MIDI routing restored");
+        }
+        check(reloaded.getMissingMidiDevicesSummary().contains("Roland Phantom Synth X"),
+              "Offline device notice reported cleanly");
+
+        const auto pcEvents = reloaded.drainPendingMidiOutputForTesting();
+        check(pcEvents.size() == 2, "loadSetFromFile automatically queues Program Change for both MIDI zones");
+        if (pcEvents.size() == 2)
+        {
+            const juce::MidiMessage p1(pcEvents[0].data, pcEvents[0].size);
+            const juce::MidiMessage p2(pcEvents[1].data, pcEvents[1].size);
+            check(p1.isProgramChange() && p1.getChannel() == 3 && p1.getProgramChangeNumber() == 42,
+                  "Auto Program Change for Zone 1 (Ch 3, PC 42)");
+            check(p2.isProgramChange() && p2.getChannel() == 5 && p2.getProgramChangeNumber() == 17,
+                  "Auto Program Change for Zone 2 (Ch 5, PC 17)");
+        }
+
+        setFile.deleteFile();
+    }
+}
+
 } // namespace
 
 int main()
@@ -747,6 +919,7 @@ int main()
     testMultiZoneSplitsAndLayers();
     testSaveAndLoadSetFile();
     testMemoryTelemetryAndMidiConfig();
+    testPerZoneMidiOutRoutingAndPanic();
 
     std::cout << "ChromaSamplerTests finished: " << gPassed << " passed, " << gFailed << " failed.\n";
     return (gFailed == 0) ? 0 : 1;

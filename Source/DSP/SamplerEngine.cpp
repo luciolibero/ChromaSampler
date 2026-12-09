@@ -118,7 +118,7 @@ void SamplerEngine::startVoiceForZone(int midiNote,
                                       const SamplerParamsSnapshot& params,
                                       const SampleZone& zone) noexcept
 {
-    if (!zone.hasValidSample())
+    if (!zone.playsInternalAudio() || !zone.hasValidSample())
         return;
 
     // Select voice: free voice > oldest releasing voice > oldest active voice
@@ -278,7 +278,7 @@ void SamplerEngine::handleMidiMessage(const juce::MidiMessage& msg,
             for (size_t z = 0; z < numZones; ++z)
             {
                 const auto& zone = zonesData[z];
-                if (zone.hasValidSample() && zone.containsNote(note))
+                if (zone.playsInternalAudio() && zone.hasValidSample() && zone.containsNote(note))
                     startVoiceForZone(note, vel, params, zone);
             }
         }

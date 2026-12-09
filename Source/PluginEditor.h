@@ -93,14 +93,13 @@ private:
     juce::ComboBox midiInBox;
     juce::Label midiOutLabel { {}, "MIDI OUT" };
     juce::ComboBox midiOutBox;
-    juce::Label midiChLabel { {}, "CH" };
-    juce::ComboBox midiChBox;
     juce::TextButton refreshMidiButton { "Scan" };
+    juce::TextButton panicButton { "PANIC" };
     MemoryGauge memoryGauge;
     juce::Array<juce::MidiDeviceInfo> cachedMidiInputs;
     juce::Array<juce::MidiDeviceInfo> cachedMidiOutputs;
 
-    // Multi-Zone toolbar
+    // Multi-Zone toolbar (Row 1: zone & range, Row 2: per-zone MIDI OUT)
     juce::Label zoneLabel { {}, "ZONE" };
     juce::ComboBox zoneSelectorBox;
     juce::TextButton addZoneButton { "+ Add Zone" };
@@ -111,6 +110,19 @@ private:
     juce::ComboBox highNoteBox;
     juce::Label zoneVolLabel { {}, "Z-VOL" };
     juce::Slider zoneVolSlider;
+
+    juce::Label zoneModeLabel { {}, "MODE" };
+    juce::ComboBox zoneModeBox;
+    juce::Label zoneMidiPortLabel { {}, "PORT" };
+    juce::ComboBox zoneMidiPortBox;
+    juce::Label zoneMidiChLabel { {}, "CH" };
+    juce::ComboBox zoneMidiChBox;
+    juce::Label zoneMidiTranspLabel { {}, "TRANSP" };
+    juce::ComboBox zoneMidiTranspBox;
+    juce::Label zoneMidiPcLabel { {}, "PC" };
+    juce::ComboBox zoneMidiPcBox;
+    juce::TextButton sendPcButton { "Send PC" };
+    void refreshZoneMidiPortBox(const juce::String& savedDeviceName);
 
     // Waveform display (with zoom/pan/minimap)
     chroma::WaveformDisplay waveformDisplay;
