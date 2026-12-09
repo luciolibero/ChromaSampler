@@ -610,6 +610,34 @@
     border-color: rgba(245, 158, 11, 0.45);
     color: var(--amber);
   }
+
+  .brand-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 1px;
+  }
+
+  .kofi-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgba(255, 94, 91, 0.16);
+    border: 1px solid rgba(255, 94, 91, 0.55);
+    color: #ff8582;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .kofi-link:hover {
+    background: rgba(255, 94, 91, 0.30);
+    border-color: #ff5e5b;
+    color: #ffd0cf;
+  }
 </style>
 </head>
 <body>
@@ -621,7 +649,13 @@
         CHROMA SAMPLER
         <span class="badge-standalone">MULTI-ZONE</span>
       </div>
-      <div class="brand-credit">CQLab</div>
+      <div class="brand-meta">
+        <span class="brand-credit">CQLab</span>
+        <a class="kofi-link" href="https://ko-fi.com/lucio54341" target="_blank" rel="noopener noreferrer" title="Supporta CQLab su Ko-fi">
+          <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M18.5 4h-13A1.5 1.5 0 0 0 4 5.5v7A6.5 6.5 0 0 0 10.5 19h2A6.5 6.5 0 0 0 19 13h.5a3.5 3.5 0 0 0 0-7H19V5.5A1.5 1.5 0 0 0 18.5 4zm1 7H19V8h.5a1.5 1.5 0 0 1 0 3zm-7.5 4.2-2.6-2.4a1.9 1.9 0 0 1 2.6-2.7 1.9 1.9 0 0 1 2.6 2.7l-2.6 2.4z"/></svg>
+          Ko-fi
+        </a>
+      </div>
       <div id="fileStatus" class="file-status">Zona 1 pronta — trascina un file WAV/MP3/AIFF/FLAC</div>
     </div>
 

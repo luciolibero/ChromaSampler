@@ -76,6 +76,7 @@ private:
     // Header controls
     juce::Label titleLabel;
     juce::Label creditLabel;
+    juce::TextButton kofiButton { "Ko-fi" };
     juce::Label fileInfoLabel;
     juce::TextButton loadButton { "Load Sample" };
     juce::TextButton saveSetButton { "Save Set" };

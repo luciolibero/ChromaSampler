@@ -166,6 +166,18 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     creditLabel.setColour(juce::Label::textColourId, chroma::Theme::accentAmber);
     addAndMakeVisible(creditLabel);
 
+    kofiButton.setTooltip("Supporta CQLab su Ko-fi (https://ko-fi.com/lucio54341)");
+    kofiButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    kofiButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0x33FF5E5B));
+    kofiButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0x55FF5E5B));
+    kofiButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFF8582));
+    kofiButton.setColour(juce::TextButton::textColourOnId, juce::Colour(0xFFFFB3B1));
+    kofiButton.onClick = []
+    {
+        juce::URL("https://ko-fi.com/lucio54341").launchInDefaultBrowser();
+    };
+    addAndMakeVisible(kofiButton);
+
     fileInfoLabel.setText("No sample loaded", juce::dontSendNotification);
     fileInfoLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
     fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::textSecondary);
@@ -901,7 +913,10 @@ void ChromaSamplerAudioProcessorEditor::resized()
 
         auto titleCol = h.removeFromLeft(250);
         titleLabel.setBounds(titleCol.removeFromTop(20));
-        creditLabel.setBounds(titleCol.removeFromTop(16));
+        auto creditRow = titleCol.removeFromTop(18);
+        creditLabel.setBounds(creditRow.removeFromLeft(50));
+        creditRow.removeFromLeft(4);
+        kofiButton.setBounds(creditRow.removeFromLeft(58).reduced(0, 1));
         fileInfoLabel.setBounds(titleCol);
 
         peakMeter.setBounds(h.removeFromRight(18).reduced(0, 4));

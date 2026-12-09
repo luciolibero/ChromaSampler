@@ -1,8 +1,8 @@
 # ChromaSampler (VST3 / AU / Standalone)
 
-**CQLab**
+**CQLab** · [Supporta il progetto su Ko-fi](https://ko-fi.com/lucio54341)
 
-Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con **JUCE 8** e **CMake**, progettato per **macOS (AU + VST3)** e **Windows (VST3)**, con versione **Standalone Web offline**.
+Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con **JUCE 8** e **CMake**, progettato per **macOS (AU + VST3 + Standalone)**, **Windows (VST3 + Standalone)** e **Linux (VST3 + Standalone)**, con versione **Standalone Web offline**.
 
 ## Funzionalità principali
 
@@ -120,3 +120,11 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
+
+---
+
+## Supporta il progetto
+
+Se **ChromaSampler (CQLab)** ti è utile, puoi supportarne lo sviluppo su Ko-fi:
+
+- **Ko-fi**: https://ko-fi.com/lucio54341
