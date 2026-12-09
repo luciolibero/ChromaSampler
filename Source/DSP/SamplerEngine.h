@@ -93,8 +93,10 @@ private:
         float velocityGain = 1.0f;
 
         juce::ADSR adsr;
-        juce::dsp::StateVariableTPTFilter<float> svfFilter;
-        FilterMode lastFilterMode = FilterMode::LowPass;
+        juce::dsp::StateVariableTPTFilter<float> lpFilter;
+        juce::dsp::StateVariableTPTFilter<float> hpFilter;
+        bool lastLpActive = false;
+        bool lastHpActive = false;
         SampleBufferPtr sample;
 
         void clear() noexcept
@@ -104,8 +106,11 @@ private:
             sustained = false;
             zoneId = 0;
             sourcePosition = 0.0;
+            lastLpActive = false;
+            lastHpActive = false;
             adsr.reset();
-            svfFilter.reset();
+            lpFilter.reset();
+            hpFilter.reset();
             sample.reset();
         }
     };
@@ -152,8 +157,10 @@ private:
     float pitchBendSemitones = 0.0f; // +/- 2 semitones standard range
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smoothedOutputGain;
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothedCutoff;
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smoothedResonance;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothedLpCutoff;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smoothedLpResonance;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothedHpCutoff;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smoothedHpResonance;
 
     // UI telemetry atomics
     std::atomic<float> playheadNormalized { -1.0f };

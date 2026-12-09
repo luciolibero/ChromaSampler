@@ -145,12 +145,19 @@ private:
     LabeledKnob sustainKnob;
     LabeledKnob releaseKnob;
 
-    // Filter controls
-    juce::ComboBox filterModeBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> filterModeAttachment;
-    chroma::FilterPreview filterPreview;
-    LabeledKnob filterCutoffKnob;
-    LabeledKnob filterResoKnob;
+    // LP Filter controls
+    juce::TextButton lpFilterEnableButton { "ON" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> lpFilterEnableAttachment;
+    chroma::FilterPreview lpFilterPreview;
+    LabeledKnob lpFilterCutoffKnob;
+    LabeledKnob lpFilterResoKnob;
+
+    // HP Filter controls
+    juce::TextButton hpFilterEnableButton { "ON" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> hpFilterEnableAttachment;
+    chroma::FilterPreview hpFilterPreview;
+    LabeledKnob hpFilterCutoffKnob;
+    LabeledKnob hpFilterResoKnob;
 
     // Velocity controls
     chroma::VelocityCurveDisplay velocityCurveDisplay;
@@ -167,7 +174,8 @@ private:
     juce::Rectangle<int> zoneBarBounds;
     juce::Rectangle<int> regionCardBounds;
     juce::Rectangle<int> adsrCardBounds;
-    juce::Rectangle<int> filterCardBounds;
+    juce::Rectangle<int> lpFilterCardBounds;
+    juce::Rectangle<int> hpFilterCardBounds;
     juce::Rectangle<int> velocityCardBounds;
 
     std::unique_ptr<juce::FileChooser> fileChooser;

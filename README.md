@@ -30,8 +30,8 @@ Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con 
 - **Inviluppo ADSR completo**:
   - Controlli **Attack, Decay, Sustain, Release** con grafico live dell'inviluppo.
   - Aggiornamento in tempo reale anche durante note tenute.
-- **Filtro multimodale per voce (TPT SVF)**:
-  - Modalità **Off**, **Low-Pass** e **High-Pass** con controlli **Cutoff** (`20 Hz – 20 kHz`), **Resonance (Q)** e grafico live della curva di risposta in frequenza.
+- **Doppio Filtro indipendente per voce — LP Filter & HP Filter (TPT SVF in serie)**:
+  - **LP Filter** (Low-Pass) e **HP Filter** (High-Pass) separati e utilizzabili anche contemporaneamente (effetto Band-Pass risonante), ciascuno con pulsante **ON/OFF**, **Cutoff** (`20 Hz – 20 kHz`), **Resonance (Q)** e grafico live dedicato della curva di risposta in frequenza.
 - **Editing della Velocity**:
   - **Sensitivity** (`0% – 100%`): controlla quanto la velocity MIDI influisce sul volume.
   - **Curve** (`Soft` / `Linear` / `Hard`): modella la curva di risposta della velocity con visualizzazione grafica in tempo reale e indicatore animato dell'ultima nota suonata.

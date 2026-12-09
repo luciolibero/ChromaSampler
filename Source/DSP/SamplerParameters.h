@@ -18,14 +18,17 @@ namespace ParamIDs
     inline constexpr const char* decay           = "decay";
     inline constexpr const char* sustain         = "sustain";
     inline constexpr const char* release         = "release";
-    inline constexpr const char* filterMode      = "filterMode";
-    inline constexpr const char* filterCutoff    = "filterCutoff";
-    inline constexpr const char* filterResonance = "filterResonance";
-    inline constexpr const char* velSensitivity  = "velSensitivity";
-    inline constexpr const char* velCurve        = "velCurve";
-    inline constexpr const char* rootNote        = "rootNote";
-    inline constexpr const char* tune            = "tune";
-    inline constexpr const char* outputGain      = "outputGain";
+    inline constexpr const char* lpFilterEnabled   = "lpFilterEnabled";
+    inline constexpr const char* lpFilterCutoff    = "lpFilterCutoff";
+    inline constexpr const char* lpFilterResonance = "lpFilterResonance";
+    inline constexpr const char* hpFilterEnabled   = "hpFilterEnabled";
+    inline constexpr const char* hpFilterCutoff    = "hpFilterCutoff";
+    inline constexpr const char* hpFilterResonance = "hpFilterResonance";
+    inline constexpr const char* velSensitivity    = "velSensitivity";
+    inline constexpr const char* velCurve          = "velCurve";
+    inline constexpr const char* rootNote          = "rootNote";
+    inline constexpr const char* tune              = "tune";
+    inline constexpr const char* outputGain        = "outputGain";
 }
 
 enum class FilterMode : int
@@ -40,23 +43,26 @@ enum class FilterMode : int
  */
 struct SamplerParamsSnapshot
 {
-    float sampleIn        = 0.0f;      // [0.0, 1.0]
-    float sampleOut       = 1.0f;      // [0.0, 1.0]
-    bool  loopEnabled     = false;     // Loop between In and Out
-    float loopCrossfade   = 0.05f;     // [0.0, 0.45] fraction of loop region
-    bool  reverse         = false;     // Play region backwards
-    float attack          = 0.005f;    // seconds
-    float decay           = 0.200f;    // seconds
-    float sustain         = 0.85f;     // [0.0, 1.0]
-    float release         = 0.150f;    // seconds
-    FilterMode filterMode = FilterMode::LowPass;
-    float filterCutoff    = 20000.0f;  // Hz [20, 20000]
-    float filterResonance = 0.71f;     // Q [0.5, 10.0]
-    float velSensitivity  = 0.75f;     // [0.0, 1.0]
-    float velCurve        = 0.0f;      // [-1.0, +1.0] (negative=soft, 0=linear, positive=hard)
-    int   rootNote        = 60;        // MIDI note (60 = C3)
-    float tuneSemitones   = 0.0f;      // [-12.0, +12.0]
-    float outputGainDb    = 0.0f;      // [-36.0, +12.0]
+    float sampleIn          = 0.0f;      // [0.0, 1.0]
+    float sampleOut         = 1.0f;      // [0.0, 1.0]
+    bool  loopEnabled       = false;     // Loop between In and Out
+    float loopCrossfade     = 0.05f;     // [0.0, 0.45] fraction of loop region
+    bool  reverse           = false;     // Play region backwards
+    float attack            = 0.005f;    // seconds
+    float decay             = 0.200f;    // seconds
+    float sustain           = 0.85f;     // [0.0, 1.0]
+    float release           = 0.150f;    // seconds
+    bool  lpFilterEnabled   = true;      // Independent Low-Pass filter enable
+    float lpFilterCutoff    = 20000.0f;  // Hz [20, 20000]
+    float lpFilterResonance = 0.71f;     // Q [0.5, 10.0]
+    bool  hpFilterEnabled   = true;      // Independent High-Pass filter enable
+    float hpFilterCutoff    = 20.0f;     // Hz [20, 20000]
+    float hpFilterResonance = 0.71f;     // Q [0.5, 10.0]
+    float velSensitivity    = 0.75f;     // [0.0, 1.0]
+    float velCurve          = 0.0f;      // [-1.0, +1.0] (negative=soft, 0=linear, positive=hard)
+    int   rootNote          = 60;        // MIDI note (60 = C3)
+    float tuneSemitones     = 0.0f;      // [-24.0, +24.0]
+    float outputGainDb      = 0.0f;      // [-36.0, +12.0]
 };
 
 /**
@@ -164,28 +170,49 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         0.150f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(timeFormat)));
 
-    // Filter (Off / Low-Pass / High-Pass)
-    layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID { ParamIDs::filterMode, 1 },
-        "Filter Mode",
-        juce::StringArray { "Off", "Low-Pass", "High-Pass" },
-        static_cast<int>(FilterMode::LowPass)));
+    auto resoFormat = [](float value, int) {
+        return "Q " + juce::String(value, 2);
+    };
+
+    // Low-Pass Filter (independent)
+    layout.add(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParamIDs::lpFilterEnabled, 1 },
+        "LP Filter",
+        true));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID { ParamIDs::filterCutoff, 1 },
-        "Filter Cutoff",
+        juce::ParameterID { ParamIDs::lpFilterCutoff, 1 },
+        "LP Cutoff",
         juce::NormalisableRange<float>(20.0f, 20000.0f, 0.1f, 0.25f),
         20000.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(freqFormat)));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID { ParamIDs::filterResonance, 1 },
-        "Filter Resonance",
+        juce::ParameterID { ParamIDs::lpFilterResonance, 1 },
+        "LP Resonance",
         juce::NormalisableRange<float>(0.5f, 10.0f, 0.01f, 0.4f),
         0.71f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) {
-            return "Q " + juce::String(value, 2);
-        })));
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(resoFormat)));
+
+    // High-Pass Filter (independent)
+    layout.add(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParamIDs::hpFilterEnabled, 1 },
+        "HP Filter",
+        true));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParamIDs::hpFilterCutoff, 1 },
+        "HP Cutoff",
+        juce::NormalisableRange<float>(20.0f, 20000.0f, 0.1f, 0.25f),
+        20.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(freqFormat)));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParamIDs::hpFilterResonance, 1 },
+        "HP Resonance",
+        juce::NormalisableRange<float>(0.5f, 10.0f, 0.01f, 0.4f),
+        0.71f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(resoFormat)));
 
     // Velocity
     layout.add(std::make_unique<juce::AudioParameterFloat>(

@@ -131,7 +131,7 @@ void testInOutTrimming()
     params.sustain = 1.0f;
     params.release = 0.05f;
     params.velSensitivity = 0.0f;
-    params.filterMode = chroma::FilterMode::Off;
+    params.lpFilterEnabled = false; params.hpFilterEnabled = false;
     params.rootNote = 60;
 
     juce::AudioBuffer<float> out(2, 512);
@@ -169,7 +169,7 @@ void testLoopAndCrossfade()
     params.sustain = 1.0f;
     params.release = 0.01f;
     params.velSensitivity = 0.0f;
-    params.filterMode = chroma::FilterMode::Off;
+    params.lpFilterEnabled = false; params.hpFilterEnabled = false;
 
     juce::AudioBuffer<float> out(2, 512);
     juce::MidiBuffer midi;
@@ -224,7 +224,7 @@ void testReversePlayback()
     params.sustain = 1.0f;
     params.release = 0.01f;
     params.velSensitivity = 0.0f;
-    params.filterMode = chroma::FilterMode::Off;
+    params.lpFilterEnabled = false; params.hpFilterEnabled = false;
 
     juce::AudioBuffer<float> out(2, 512);
     juce::MidiBuffer midi;
@@ -251,11 +251,12 @@ void testFilterLowPassAndHighPass()
 {
     constexpr double sr = 48000.0;
     auto highSine = makeSineSample(24000, 8000.0f, sr);
+    auto midSine  = makeSineSample(24000, 1000.0f, sr);
     auto lowSine  = makeSineSample(24000, 100.0f, sr);
 
     auto measureSteadyRms = [&](const chroma::SampleBufferPtr& sample,
-                                chroma::FilterMode mode,
-                                float cutoffHz) -> float
+                                bool lpOn, float lpCutoffHz,
+                                bool hpOn, float hpCutoffHz) -> float
     {
         chroma::SamplerEngine engine;
         engine.prepare(sr, 512);
@@ -265,9 +266,12 @@ void testFilterLowPassAndHighPass()
         params.decay = 0.001f;
         params.sustain = 1.0f;
         params.velSensitivity = 0.0f;
-        params.filterMode = mode;
-        params.filterCutoff = cutoffHz;
-        params.filterResonance = 0.71f;
+        params.lpFilterEnabled = lpOn;
+        params.lpFilterCutoff = lpCutoffHz;
+        params.lpFilterResonance = 0.71f;
+        params.hpFilterEnabled = hpOn;
+        params.hpFilterCutoff = hpCutoffHz;
+        params.hpFilterResonance = 0.71f;
 
         juce::AudioBuffer<float> out(2, 512);
         juce::MidiBuffer midi;
@@ -281,17 +285,25 @@ void testFilterLowPassAndHighPass()
         return out.getRMSLevel(0, 0, 512);
     };
 
-    const float highThruLP = measureSteadyRms(highSine, chroma::FilterMode::LowPass, 400.0f);
-    const float highThruHP = measureSteadyRms(highSine, chroma::FilterMode::HighPass, 400.0f);
-    const float lowThruHP  = measureSteadyRms(lowSine,  chroma::FilterMode::HighPass, 3000.0f);
-    const float lowThruLP  = measureSteadyRms(lowSine,  chroma::FilterMode::LowPass, 3000.0f);
-    const float highBypass = measureSteadyRms(highSine, chroma::FilterMode::Off, 200.0f);
+    const float highThruLP = measureSteadyRms(highSine, true,  400.0f,  false, 20.0f);
+    const float highThruHP = measureSteadyRms(highSine, false, 20000.0f, true,  400.0f);
+    const float lowThruHP  = measureSteadyRms(lowSine,  false, 20000.0f, true,  3000.0f);
+    const float lowThruLP  = measureSteadyRms(lowSine,  true,  3000.0f, false, 20.0f);
+    const float highBypass = measureSteadyRms(highSine, false, 200.0f,  false, 5000.0f);
 
-    check(highThruLP < 0.06f, "Low-Pass at 400 Hz strongly attenuates 8 kHz sine");
-    check(highThruHP > 0.60f, "High-Pass at 400 Hz passes 8 kHz sine");
-    check(lowThruHP  < 0.06f, "High-Pass at 3 kHz strongly attenuates 100 Hz sine");
-    check(lowThruLP  > 0.60f, "Low-Pass at 3 kHz passes 100 Hz sine");
-    check(highBypass > 0.65f, "Filter Off bypasses filtering completely");
+    // Simultaneous LP (2500 Hz) + HP (400 Hz) in series -> band-pass behavior!
+    const float lowThruBoth  = measureSteadyRms(lowSine,  true, 2500.0f, true, 400.0f);
+    const float midThruBoth  = measureSteadyRms(midSine,  true, 2500.0f, true, 400.0f);
+    const float highThruBoth = measureSteadyRms(highSine, true, 2500.0f, true, 400.0f);
+
+    check(highThruLP   < 0.06f, "Low-Pass at 400 Hz strongly attenuates 8 kHz sine");
+    check(highThruHP   > 0.60f, "High-Pass at 400 Hz passes 8 kHz sine");
+    check(lowThruHP    < 0.06f, "High-Pass at 3 kHz strongly attenuates 100 Hz sine");
+    check(lowThruLP    > 0.60f, "Low-Pass at 3 kHz passes 100 Hz sine");
+    check(highBypass   > 0.65f, "Both filters off bypasses filtering completely");
+    check(lowThruBoth  < 0.08f, "Simultaneous LP+HP attenuates 100 Hz below HP 400 Hz");
+    check(midThruBoth  > 0.60f, "Simultaneous LP+HP passes 1 kHz inside [400..2500 Hz]");
+    check(highThruBoth < 0.09f, "Simultaneous LP+HP attenuates 8 kHz above LP 2500 Hz");
 }
 
 void testAdsrEnvelope()
@@ -310,7 +322,7 @@ void testAdsrEnvelope()
     params.sustain = 0.4f;
     params.release = 0.02f;
     params.velSensitivity = 0.0f;
-    params.filterMode = chroma::FilterMode::Off;
+    params.lpFilterEnabled = false; params.hpFilterEnabled = false;
 
     juce::AudioBuffer<float> out(2, 480);
     juce::MidiBuffer midi;
@@ -354,7 +366,7 @@ void testVelocityAudioScaling()
         params.sustain = 1.0f;
         params.velSensitivity = sens;
         params.velCurve = curve;
-        params.filterMode = chroma::FilterMode::Off;
+        params.lpFilterEnabled = false; params.hpFilterEnabled = false;
 
         juce::AudioBuffer<float> out(2, 512);
         juce::MidiBuffer midi;
@@ -387,7 +399,7 @@ void testChromaticPitchAndPolyphony()
         params.attack = 0.001f;
         params.sustain = 1.0f;
         params.velSensitivity = 0.0f;
-        params.filterMode = chroma::FilterMode::Off;
+        params.lpFilterEnabled = false; params.hpFilterEnabled = false;
 
         juce::AudioBuffer<float> out(2, 600);
         juce::MidiBuffer midi;
@@ -468,9 +480,12 @@ void testProcessorWavLoadAndStateRoundTrip()
         setParam(chroma::ParamIDs::loopCrossfade, 0.18f);
         setParam(chroma::ParamIDs::reverse, 1.0f);
         setParam(chroma::ParamIDs::attack, 0.12f);
-        setParam(chroma::ParamIDs::filterMode, 2.0f); // High-Pass
-        setParam(chroma::ParamIDs::filterCutoff, 1200.0f);
-        setParam(chroma::ParamIDs::filterResonance, 3.5f);
+        setParam(chroma::ParamIDs::lpFilterEnabled, 1.0f);
+        setParam(chroma::ParamIDs::lpFilterCutoff, 3200.0f);
+        setParam(chroma::ParamIDs::lpFilterResonance, 2.8f);
+        setParam(chroma::ParamIDs::hpFilterEnabled, 1.0f);
+        setParam(chroma::ParamIDs::hpFilterCutoff, 350.0f);
+        setParam(chroma::ParamIDs::hpFilterResonance, 1.9f);
         setParam(chroma::ParamIDs::velSensitivity, 0.6f);
         setParam(chroma::ParamIDs::velCurve, -0.4f);
 
@@ -490,9 +505,12 @@ void testProcessorWavLoadAndStateRoundTrip()
         checkNear(snap.loopCrossfade, 0.18f, 0.005f, "Restored loopCrossfade preserved");
         check(snap.reverse == true, "Restored reverse preserved");
         checkNear(snap.attack, 0.12f, 0.005f, "Restored attack preserved");
-        check(snap.filterMode == chroma::FilterMode::HighPass, "Restored filterMode preserved");
-        checkNear(snap.filterCutoff, 1200.0f, 10.0f, "Restored filterCutoff preserved");
-        checkNear(snap.filterResonance, 3.5f, 0.05f, "Restored filterResonance preserved");
+        check(snap.lpFilterEnabled == true, "Restored lpFilterEnabled preserved");
+        checkNear(snap.lpFilterCutoff, 3200.0f, 20.0f, "Restored lpFilterCutoff preserved");
+        checkNear(snap.lpFilterResonance, 2.8f, 0.05f, "Restored lpFilterResonance preserved");
+        check(snap.hpFilterEnabled == true, "Restored hpFilterEnabled preserved");
+        checkNear(snap.hpFilterCutoff, 350.0f, 10.0f, "Restored hpFilterCutoff preserved");
+        checkNear(snap.hpFilterResonance, 1.9f, 0.05f, "Restored hpFilterResonance preserved");
         checkNear(snap.velSensitivity, 0.6f, 0.005f, "Restored velSensitivity preserved");
         checkNear(snap.velCurve, -0.4f, 0.02f, "Restored velCurve preserved");
         check(restoredProc.getCurrentSample() != nullptr && restoredProc.getCurrentSample()->getNumSamples() == 4800,
@@ -523,7 +541,7 @@ void testMultiZoneSplitsAndLayers()
 
         chroma::SamplerParamsSnapshot params;
         params.attack = 0.001f; params.decay = 0.001f; params.sustain = 1.0f;
-        params.velSensitivity = 0.0f; params.filterMode = chroma::FilterMode::Off;
+        params.velSensitivity = 0.0f; params.lpFilterEnabled = false; params.hpFilterEnabled = false;
 
         juce::AudioBuffer<float> out(2, 512);
         juce::MidiBuffer midi;
@@ -565,7 +583,7 @@ void testMultiZoneSplitsAndLayers()
 
         chroma::SamplerParamsSnapshot params;
         params.attack = 0.001f; params.decay = 0.001f; params.sustain = 1.0f;
-        params.velSensitivity = 0.0f; params.filterMode = chroma::FilterMode::Off;
+        params.velSensitivity = 0.0f; params.lpFilterEnabled = false; params.hpFilterEnabled = false;
 
         juce::AudioBuffer<float> out(2, 512);
         juce::MidiBuffer midi;
@@ -661,8 +679,12 @@ void testSaveAndLoadSetFile()
         setP(chroma::ParamIDs::sampleOut, 0.85f);
         setP(chroma::ParamIDs::loopEnabled, 1.0f);
         setP(chroma::ParamIDs::reverse, 1.0f);
-        setP(chroma::ParamIDs::filterMode, 2.0f);
-        setP(chroma::ParamIDs::filterCutoff, 1800.0f);
+        setP(chroma::ParamIDs::lpFilterEnabled, 1.0f);
+        setP(chroma::ParamIDs::lpFilterCutoff, 4200.0f);
+        setP(chroma::ParamIDs::lpFilterResonance, 2.2f);
+        setP(chroma::ParamIDs::hpFilterEnabled, 1.0f);
+        setP(chroma::ParamIDs::hpFilterCutoff, 280.0f);
+        setP(chroma::ParamIDs::hpFilterResonance, 1.4f);
         setP(chroma::ParamIDs::velSensitivity, 0.55f);
 
         juce::String err;
@@ -692,8 +714,12 @@ void testSaveAndLoadSetFile()
         }
 
         const auto snap = loaded.readCurrentParameters();
-        check(snap.filterMode == chroma::FilterMode::HighPass, "Loaded global filterMode restored");
-        checkNear(snap.filterCutoff, 1800.0f, 15.0f, "Loaded global filterCutoff restored");
+        check(snap.lpFilterEnabled == true, "Loaded global lpFilterEnabled restored");
+        checkNear(snap.lpFilterCutoff, 4200.0f, 25.0f, "Loaded global lpFilterCutoff restored");
+        checkNear(snap.lpFilterResonance, 2.2f, 0.05f, "Loaded global lpFilterResonance restored");
+        check(snap.hpFilterEnabled == true, "Loaded global hpFilterEnabled restored");
+        checkNear(snap.hpFilterCutoff, 280.0f, 10.0f, "Loaded global hpFilterCutoff restored");
+        checkNear(snap.hpFilterResonance, 1.4f, 0.05f, "Loaded global hpFilterResonance restored");
         checkNear(snap.velSensitivity, 0.55f, 0.01f, "Loaded global velSensitivity restored");
     }
 

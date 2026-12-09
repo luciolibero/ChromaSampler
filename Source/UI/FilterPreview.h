@@ -29,6 +29,15 @@ public:
         }
     }
 
+    void setAccentColour(juce::Colour newAccent)
+    {
+        if (accentColour != newAccent)
+        {
+            accentColour = newAccent;
+            repaint();
+        }
+    }
+
     void paint(juce::Graphics& g) override
     {
         const auto bounds = getLocalBounds().toFloat();
@@ -108,12 +117,12 @@ public:
         fillPath.lineTo(area.getRight(), area.getBottom());
         fillPath.closeSubPath();
 
-        juce::ColourGradient grad(Theme::accentRose.withAlpha(0.28f), 0.0f, area.getY(),
-                                  Theme::accentRose.withAlpha(0.03f), 0.0f, area.getBottom(), false);
+        juce::ColourGradient grad(accentColour.withAlpha(0.28f), 0.0f, area.getY(),
+                                  accentColour.withAlpha(0.03f), 0.0f, area.getBottom(), false);
         g.setGradientFill(grad);
         g.fillPath(fillPath);
 
-        g.setColour(Theme::accentRose);
+        g.setColour(accentColour);
         g.strokePath(curvePath, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         // Vertical cutoff marker dot
@@ -122,7 +131,7 @@ public:
         const float cutDb = 20.0f * std::log10(resonanceQ);
         const float cutY = dbToY(cutDb);
 
-        g.setColour(Theme::accentRose.withAlpha(0.35f));
+        g.setColour(accentColour.withAlpha(0.35f));
         g.drawVerticalLine(static_cast<int>(cutX), area.getY(), area.getBottom());
         g.setColour(Theme::textPrimary);
         g.fillEllipse(cutX - 2.6f, cutY - 2.6f, 5.2f, 5.2f);
@@ -132,6 +141,7 @@ private:
     FilterMode mode = FilterMode::LowPass;
     float cutoffHz = 20000.0f;
     float resonanceQ = 0.71f;
+    juce::Colour accentColour = Theme::accentRose;
 };
 
 } // namespace chroma

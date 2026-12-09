@@ -507,19 +507,37 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(sustainKnob);
     addAndMakeVisible(releaseKnob);
 
-    // Filter card
-    filterModeBox.addItem("Off", 1);
-    filterModeBox.addItem("Low-Pass", 2);
-    filterModeBox.addItem("High-Pass", 3);
-    addAndMakeVisible(filterModeBox);
-    filterModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        audioProcessor.getAPVTS(), chroma::ParamIDs::filterMode, filterModeBox);
+    // LP Filter card (Rose accent)
+    lpFilterEnableButton.setClickingTogglesState(true);
+    lpFilterEnableButton.setTooltip("Attiva/Disattiva Low-Pass Filter");
+    lpFilterEnableButton.setColour(juce::TextButton::buttonOnColourId, chroma::Theme::accentRose.withAlpha(0.28f));
+    lpFilterEnableButton.setColour(juce::TextButton::textColourOnId, chroma::Theme::accentRose);
+    addAndMakeVisible(lpFilterEnableButton);
+    lpFilterEnableAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        audioProcessor.getAPVTS(), chroma::ParamIDs::lpFilterEnabled, lpFilterEnableButton);
 
-    addAndMakeVisible(filterPreview);
-    filterCutoffKnob.setup(audioProcessor.getAPVTS(), chroma::ParamIDs::filterCutoff, "CUTOFF", chroma::Theme::accentRose);
-    filterResoKnob.setup(audioProcessor.getAPVTS(), chroma::ParamIDs::filterResonance, "RESO", chroma::Theme::accentRose);
-    addAndMakeVisible(filterCutoffKnob);
-    addAndMakeVisible(filterResoKnob);
+    lpFilterPreview.setAccentColour(chroma::Theme::accentRose);
+    addAndMakeVisible(lpFilterPreview);
+    lpFilterCutoffKnob.setup(audioProcessor.getAPVTS(), chroma::ParamIDs::lpFilterCutoff, "CUTOFF", chroma::Theme::accentRose);
+    lpFilterResoKnob.setup(audioProcessor.getAPVTS(), chroma::ParamIDs::lpFilterResonance, "RESO", chroma::Theme::accentRose);
+    addAndMakeVisible(lpFilterCutoffKnob);
+    addAndMakeVisible(lpFilterResoKnob);
+
+    // HP Filter card (Cyan accent)
+    hpFilterEnableButton.setClickingTogglesState(true);
+    hpFilterEnableButton.setTooltip("Attiva/Disattiva High-Pass Filter");
+    hpFilterEnableButton.setColour(juce::TextButton::buttonOnColourId, chroma::Theme::accentCyan.withAlpha(0.28f));
+    hpFilterEnableButton.setColour(juce::TextButton::textColourOnId, chroma::Theme::accentCyan);
+    addAndMakeVisible(hpFilterEnableButton);
+    hpFilterEnableAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        audioProcessor.getAPVTS(), chroma::ParamIDs::hpFilterEnabled, hpFilterEnableButton);
+
+    hpFilterPreview.setAccentColour(chroma::Theme::accentCyan);
+    addAndMakeVisible(hpFilterPreview);
+    hpFilterCutoffKnob.setup(audioProcessor.getAPVTS(), chroma::ParamIDs::hpFilterCutoff, "CUTOFF", chroma::Theme::accentCyan);
+    hpFilterResoKnob.setup(audioProcessor.getAPVTS(), chroma::ParamIDs::hpFilterResonance, "RESO", chroma::Theme::accentCyan);
+    addAndMakeVisible(hpFilterCutoffKnob);
+    addAndMakeVisible(hpFilterResoKnob);
 
     // Velocity card
     addAndMakeVisible(velocityCurveDisplay);
@@ -546,8 +564,8 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     refreshSampleDisplay();
 
     setResizable(true, true);
-    setResizeLimits(920, 670, 1540, 1020);
-    setSize(1080, 752);
+    setResizeLimits(960, 670, 1600, 1020);
+    setSize(1160, 752);
 
     startTimerHz(60);
 }
@@ -829,12 +847,19 @@ void ChromaSamplerAudioProcessorEditor::timerCallback()
     }
 
     envelopePreview.setParameters(params.attack, params.decay, params.sustain, params.release);
-    filterPreview.setParameters(params.filterMode, params.filterCutoff, params.filterResonance);
+    lpFilterPreview.setParameters(params.lpFilterEnabled ? chroma::FilterMode::LowPass : chroma::FilterMode::Off,
+                                  params.lpFilterCutoff, params.lpFilterResonance);
+    hpFilterPreview.setParameters(params.hpFilterEnabled ? chroma::FilterMode::HighPass : chroma::FilterMode::Off,
+                                  params.hpFilterCutoff, params.hpFilterResonance);
     velocityCurveDisplay.setParameters(params.velSensitivity, params.velCurve);
 
-    const float filterKnobAlpha = (params.filterMode == chroma::FilterMode::Off) ? 0.45f : 1.0f;
-    filterCutoffKnob.setAlpha(filterKnobAlpha);
-    filterResoKnob.setAlpha(filterKnobAlpha);
+    const float lpAlpha = params.lpFilterEnabled ? 1.0f : 0.45f;
+    lpFilterCutoffKnob.setAlpha(lpAlpha);
+    lpFilterResoKnob.setAlpha(lpAlpha);
+
+    const float hpAlpha = params.hpFilterEnabled ? 1.0f : 0.45f;
+    hpFilterCutoffKnob.setAlpha(hpAlpha);
+    hpFilterResoKnob.setAlpha(hpAlpha);
 
     const uint32_t velCounter = eng.getLastVelocityCounter();
     if (velCounter != lastObservedVelCounter)
@@ -897,7 +922,8 @@ void ChromaSamplerAudioProcessorEditor::paint(juce::Graphics& g)
 
     drawCard(regionCardBounds, "REGION & LOOP", chroma::Theme::accentAmber);
     drawCard(adsrCardBounds, "ENVELOPE (ADSR)", chroma::Theme::accentEmerald);
-    drawCard(filterCardBounds, "FILTER", chroma::Theme::accentRose);
+    drawCard(lpFilterCardBounds, "LP FILTER", chroma::Theme::accentRose);
+    drawCard(hpFilterCardBounds, "HP FILTER", chroma::Theme::accentCyan);
     drawCard(velocityCardBounds, "VELOCITY", chroma::Theme::accentViolet);
 }
 
@@ -1021,22 +1047,25 @@ void ChromaSamplerAudioProcessorEditor::resized()
     keyzoneBar.setBounds(area.removeFromBottom(24));
     area.removeFromBottom(pad);
 
-    // 3. Waveform display (~46% of remaining height)
+    // 3. Waveform display (~45% of remaining height)
     const int waveHeight = std::max(160, static_cast<int>(area.getHeight() * 0.45f));
     waveformDisplay.setBounds(area.removeFromTop(waveHeight));
     area.removeFromTop(pad);
 
-    // 4. Bottom control deck: 4 balanced cards
-    const int totalW = area.getWidth() - pad * 3;
-    const int regionW = static_cast<int>(totalW * 0.25f);
-    const int adsrW   = static_cast<int>(totalW * 0.31f);
-    const int filterW = static_cast<int>(totalW * 0.22f);
+    // 4. Bottom control deck: 5 balanced cards (Region, ADSR, LP Filter, HP Filter, Velocity)
+    const int totalW  = area.getWidth() - pad * 4;
+    const int regionW = static_cast<int>(totalW * 0.21f);
+    const int adsrW   = static_cast<int>(totalW * 0.26f);
+    const int lpW     = static_cast<int>(totalW * 0.18f);
+    const int hpW     = static_cast<int>(totalW * 0.18f);
 
     regionCardBounds = area.removeFromLeft(regionW);
     area.removeFromLeft(pad);
     adsrCardBounds = area.removeFromLeft(adsrW);
     area.removeFromLeft(pad);
-    filterCardBounds = area.removeFromLeft(filterW);
+    lpFilterCardBounds = area.removeFromLeft(lpW);
+    area.removeFromLeft(pad);
+    hpFilterCardBounds = area.removeFromLeft(hpW);
     area.removeFromLeft(pad);
     velocityCardBounds = area;
 
@@ -1072,18 +1101,32 @@ void ChromaSamplerAudioProcessorEditor::resized()
         releaseKnob.setBounds(inner.reduced(1));
     }
 
-    // Card 3: Filter
+    // Card 3: LP Filter
     {
-        filterModeBox.setBounds(filterCardBounds.getRight() - 102, filterCardBounds.getY() + 4, 94, 21);
+        lpFilterEnableButton.setBounds(lpFilterCardBounds.getRight() - 48, lpFilterCardBounds.getY() + 4, 40, 20);
 
-        auto inner = filterCardBounds.reduced(8).withTrimmedTop(24);
+        auto inner = lpFilterCardBounds.reduced(8).withTrimmedTop(24);
         const int previewH = std::max(44, static_cast<int>(inner.getHeight() * 0.36f));
-        filterPreview.setBounds(inner.removeFromTop(previewH));
+        lpFilterPreview.setBounds(inner.removeFromTop(previewH));
         inner.removeFromTop(6);
 
         const int knobW = inner.getWidth() / 2;
-        filterCutoffKnob.setBounds(inner.removeFromLeft(knobW).reduced(2));
-        filterResoKnob.setBounds(inner.reduced(2));
+        lpFilterCutoffKnob.setBounds(inner.removeFromLeft(knobW).reduced(2));
+        lpFilterResoKnob.setBounds(inner.reduced(2));
+    }
+
+    // Card 4: HP Filter
+    {
+        hpFilterEnableButton.setBounds(hpFilterCardBounds.getRight() - 48, hpFilterCardBounds.getY() + 4, 40, 20);
+
+        auto inner = hpFilterCardBounds.reduced(8).withTrimmedTop(24);
+        const int previewH = std::max(44, static_cast<int>(inner.getHeight() * 0.36f));
+        hpFilterPreview.setBounds(inner.removeFromTop(previewH));
+        inner.removeFromTop(6);
+
+        const int knobW = inner.getWidth() / 2;
+        hpFilterCutoffKnob.setBounds(inner.removeFromLeft(knobW).reduced(2));
+        hpFilterResoKnob.setBounds(inner.reduced(2));
     }
 
     // Card 4: Velocity

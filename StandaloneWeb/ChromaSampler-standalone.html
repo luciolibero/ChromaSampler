@@ -290,14 +290,20 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
-  /* 4-Card Control Deck */
+  /* 5-Card Control Deck (Region, ADSR, LP Filter, HP Filter, Velocity) */
   .deck {
     display: grid;
-    grid-template-columns: 1.05fr 1.35fr 0.95fr 0.95fr;
+    grid-template-columns: 1.0fr 1.25fr 0.88fr 0.88fr 0.84fr;
     gap: 10px;
   }
 
-  @media (max-width: 940px) { .deck { grid-template-columns: repeat(2, 1fr); } }
+  .btn.toggle-cyan.active {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: var(--cyan);
+    color: var(--cyan);
+  }
+
+  @media (max-width: 1080px) { .deck { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 560px) { .deck { grid-template-columns: 1fr; } }
 
   .card {
@@ -818,15 +824,20 @@
 
     <div class="card">
       <div class="card-hdr">
-        <div class="card-title"><span class="accent-bar" style="background:var(--rose)"></span>FILTER</div>
-        <select id="filterModeSelect">
-          <option value="off">Off</option>
-          <option value="lowpass" selected>Low-Pass</option>
-          <option value="highpass">High-Pass</option>
-        </select>
+        <div class="card-title"><span class="accent-bar" style="background:var(--rose)"></span>LP FILTER</div>
+        <button id="lpFilterBtn" class="btn sm toggle-rose active" title="Attiva/Disattiva Low-Pass Filter">ON</button>
       </div>
-      <canvas id="filterCanvas" class="preview-canvas"></canvas>
-      <div class="knob-row cols-2" id="filterKnobs"></div>
+      <canvas id="lpFilterCanvas" class="preview-canvas"></canvas>
+      <div class="knob-row cols-2" id="lpFilterKnobs"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title"><span class="accent-bar" style="background:var(--cyan)"></span>HP FILTER</div>
+        <button id="hpFilterBtn" class="btn sm toggle-cyan active" title="Attiva/Disattiva High-Pass Filter">ON</button>
+      </div>
+      <canvas id="hpFilterCanvas" class="preview-canvas"></canvas>
+      <div class="knob-row cols-2" id="hpFilterKnobs"></div>
     </div>
 
     <div class="card">
@@ -872,9 +883,12 @@
     decay: 0.200,
     sustain: 0.85,
     release: 0.150,
-    filterMode: 'lowpass',
-    filterCutoff: 20000,
-    filterResonance: 0.71,
+    lpFilterEnabled: true,
+    lpFilterCutoff: 20000,
+    lpFilterResonance: 0.71,
+    hpFilterEnabled: true,
+    hpFilterCutoff: 20,
+    hpFilterResonance: 0.71,
     velSensitivity: 0.75,
     velCurve: 0.0,
     outputGainDb: 0.0,
@@ -1343,13 +1357,16 @@
       playDurSec = srcNode._playDurSec;
     }
 
-    const filterNode = ctx.createBiquadFilter();
-    const useFilter = globalParams.filterMode !== 'off';
-    if (useFilter) {
-      filterNode.type = globalParams.filterMode;
-      filterNode.frequency.setValueAtTime(clamp(globalParams.filterCutoff, 20, 20000), now);
-      filterNode.Q.setValueAtTime(clamp(globalParams.filterResonance, 0.5, 10), now);
-    }
+    const maxF = Math.min(20000, ctx.sampleRate * 0.48);
+    const hpNode = ctx.createBiquadFilter();
+    hpNode.type = 'highpass';
+    hpNode.frequency.setValueAtTime(globalParams.hpFilterEnabled ? clamp(globalParams.hpFilterCutoff, 20, maxF) : 10, now);
+    hpNode.Q.setValueAtTime(globalParams.hpFilterEnabled ? clamp(globalParams.hpFilterResonance, 0.5, 10) : 0.707, now);
+
+    const lpNode = ctx.createBiquadFilter();
+    lpNode.type = 'lowpass';
+    lpNode.frequency.setValueAtTime(globalParams.lpFilterEnabled ? clamp(globalParams.lpFilterCutoff, 20, maxF) : Math.min(22000, ctx.sampleRate * 0.49), now);
+    lpNode.Q.setValueAtTime(globalParams.lpFilterEnabled ? clamp(globalParams.lpFilterResonance, 0.5, 10) : 0.707, now);
 
     const envGain = ctx.createGain();
     const peakGain = Math.max(0.0001, velGain * zoneGain);
@@ -1361,8 +1378,9 @@
     envGain.gain.linearRampToValueAtTime(peakGain, now + atk);
     envGain.gain.linearRampToValueAtTime(sustainGain, now + atk + dec);
 
-    if (useFilter) { srcNode.connect(filterNode); filterNode.connect(envGain); }
-    else { srcNode.connect(envGain); }
+    srcNode.connect(hpNode);
+    hpNode.connect(lpNode);
+    lpNode.connect(envGain);
     envGain.connect(masterGain);
 
     if (zone.loopEnabled) {
@@ -1380,7 +1398,8 @@
       zoneId: zone.id,
       midiNote,
       srcNode,
-      filterNode: useFilter ? filterNode : null,
+      hpNode,
+      lpNode,
       envGain,
       startTime: now,
       rate,
@@ -1457,6 +1476,7 @@
   function updateLiveVoices() {
     if (!audioCtx) return;
     const now = audioCtx.currentTime;
+    const maxF = Math.min(20000, audioCtx.sampleRate * 0.48);
     if (masterGain) masterGain.gain.setTargetAtTime(dbToGain(globalParams.outputGainDb), now, 0.012);
     for (const v of activeVoices) {
       if (v.stopped) continue;
@@ -1465,10 +1485,13 @@
         v.rate = Math.pow(2, (v.midiNote - z.rootNote + z.tune) / 12);
         v.srcNode.playbackRate.setTargetAtTime(v.rate, now, 0.01);
       }
-      if (v.filterNode && globalParams.filterMode !== 'off') {
-        v.filterNode.type = globalParams.filterMode;
-        v.filterNode.frequency.setTargetAtTime(clamp(globalParams.filterCutoff, 20, 20000), now, 0.012);
-        v.filterNode.Q.setTargetAtTime(clamp(globalParams.filterResonance, 0.5, 10), now, 0.012);
+      if (v.hpNode) {
+        v.hpNode.frequency.setTargetAtTime(globalParams.hpFilterEnabled ? clamp(globalParams.hpFilterCutoff, 20, maxF) : 10, now, 0.012);
+        v.hpNode.Q.setTargetAtTime(globalParams.hpFilterEnabled ? clamp(globalParams.hpFilterResonance, 0.5, 10) : 0.707, now, 0.012);
+      }
+      if (v.lpNode) {
+        v.lpNode.frequency.setTargetAtTime(globalParams.lpFilterEnabled ? clamp(globalParams.lpFilterCutoff, 20, maxF) : Math.min(22000, audioCtx.sampleRate * 0.49), now, 0.012);
+        v.lpNode.Q.setTargetAtTime(globalParams.lpFilterEnabled ? clamp(globalParams.lpFilterResonance, 0.5, 10) : 0.707, now, 0.012);
       }
     }
   }
@@ -1575,8 +1598,11 @@
   createKnob(document.getElementById('adsrKnobs'), { id: 'sustain', label: 'SUSTAIN', min: 0, max: 1, def: 0.85, color: '#34d399', format: pctFmt, get: () => globalParams.sustain, set: (v) => { globalParams.sustain = v; }, onChange: drawAdsr });
   createKnob(document.getElementById('adsrKnobs'), { id: 'release', label: 'RELEASE', min: 0.005, max: 10, def: 0.15, skew: 0.35, color: '#34d399', format: timeFmt, get: () => globalParams.release, set: (v) => { globalParams.release = v; }, onChange: drawAdsr });
 
-  createKnob(document.getElementById('filterKnobs'), { id: 'filterCutoff', label: 'CUTOFF', min: 20, max: 20000, def: 20000, skew: 0.25, color: '#fb7185', format: freqFmt, get: () => globalParams.filterCutoff, set: (v) => { globalParams.filterCutoff = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
-  createKnob(document.getElementById('filterKnobs'), { id: 'filterResonance', label: 'RESO', min: 0.5, max: 10, def: 0.71, skew: 0.4, color: '#fb7185', format: (v) => `Q ${v.toFixed(2)}`, get: () => globalParams.filterResonance, set: (v) => { globalParams.filterResonance = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
+  createKnob(document.getElementById('lpFilterKnobs'), { id: 'lpFilterCutoff', label: 'CUTOFF', min: 20, max: 20000, def: 20000, skew: 0.25, color: '#fb7185', format: freqFmt, get: () => globalParams.lpFilterCutoff, set: (v) => { globalParams.lpFilterCutoff = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
+  createKnob(document.getElementById('lpFilterKnobs'), { id: 'lpFilterResonance', label: 'RESO', min: 0.5, max: 10, def: 0.71, skew: 0.4, color: '#fb7185', format: (v) => `Q ${v.toFixed(2)}`, get: () => globalParams.lpFilterResonance, set: (v) => { globalParams.lpFilterResonance = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
+
+  createKnob(document.getElementById('hpFilterKnobs'), { id: 'hpFilterCutoff', label: 'CUTOFF', min: 20, max: 20000, def: 20, skew: 0.25, color: '#38bdf8', format: freqFmt, get: () => globalParams.hpFilterCutoff, set: (v) => { globalParams.hpFilterCutoff = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
+  createKnob(document.getElementById('hpFilterKnobs'), { id: 'hpFilterResonance', label: 'RESO', min: 0.5, max: 10, def: 0.71, skew: 0.4, color: '#38bdf8', format: (v) => `Q ${v.toFixed(2)}`, get: () => globalParams.hpFilterResonance, set: (v) => { globalParams.hpFilterResonance = v; }, onChange: () => { drawFilter(); updateLiveVoices(); } });
 
   createKnob(document.getElementById('velKnobs'), { id: 'velSensitivity', label: 'SENS', min: 0, max: 1, def: 0.75, color: '#a78bfa', format: pctFmt, get: () => globalParams.velSensitivity, set: (v) => { globalParams.velSensitivity = v; }, onChange: drawVelCurve });
   createKnob(document.getElementById('velKnobs'), { id: 'velCurve', label: 'CURVE', min: -1, max: 1, def: 0, color: '#a78bfa', format: (v) => Math.abs(v) < 0.03 ? 'Linear' : `${v < 0 ? 'Soft' : 'Hard'} ${Math.round(Math.abs(v) * 100)}%`, get: () => globalParams.velCurve, set: (v) => { globalParams.velCurve = v; }, onChange: drawVelCurve });
@@ -1852,13 +1878,13 @@
     ctx.beginPath(); ctx.moveTo(x0, yBot); ctx.lineTo(xA, yTop); ctx.lineTo(xD, ySus); ctx.lineTo(xS, ySus); ctx.lineTo(xR, yBot); ctx.stroke();
   }
 
-  function drawFilter() {
-    const { ctx, w, h } = fitCanvas(document.getElementById('filterCanvas'));
+  function drawSingleFilterCurve(canvasId, type, enabled, cutoffHz, resoQ, strokeHex, rgbaTop, rgbaBot) {
+    const { ctx, w, h } = fitCanvas(document.getElementById(canvasId));
     ctx.clearRect(0, 0, w, h);
     const pad = 7, aw = w - pad * 2, ah = h - pad * 2, y0 = pad + ah * 0.38;
     ctx.strokeStyle = 'rgba(43, 49, 62, 0.7)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad, y0); ctx.lineTo(pad + aw, y0); ctx.stroke();
-    if (globalParams.filterMode === 'off') {
+    if (!enabled) {
       ctx.setLineDash([4, 3]); ctx.strokeStyle = '#8b95a7';
       ctx.beginPath(); ctx.moveTo(pad, y0); ctx.lineTo(pad + aw, y0); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = '#8b95a7'; ctx.font = '700 10px -apple-system, sans-serif'; ctx.textAlign = 'center';
@@ -1869,15 +1895,20 @@
     const dbToY = (db) => { const c = clamp(db, -30, 18); return c >= 0 ? y0 - (c / 18) * (y0 - pad) : y0 + (-c / 30) * (pad + ah - y0); };
     const pts = [];
     for (let i = 0; i <= 60; i++) {
-      const nx = i / 60, r = Math.pow(10, logMin + nx * logSpan) / globalParams.filterCutoff, r2 = r * r;
-      const denom = Math.sqrt((1 - r2) * (1 - r2) + (r / globalParams.filterResonance) * (r / globalParams.filterResonance));
-      const mag = globalParams.filterMode === 'highpass' ? (r2 / Math.max(1e-5, denom)) : (1 / Math.max(1e-5, denom));
+      const nx = i / 60, r = Math.pow(10, logMin + nx * logSpan) / cutoffHz, r2 = r * r;
+      const denom = Math.sqrt((1 - r2) * (1 - r2) + (r / resoQ) * (r / resoQ));
+      const mag = type === 'highpass' ? (r2 / Math.max(1e-5, denom)) : (1 / Math.max(1e-5, denom));
       pts.push([pad + nx * aw, dbToY(20 * Math.log10(Math.max(1e-4, mag)))]);
     }
     const grad = ctx.createLinearGradient(0, pad, 0, pad + ah);
-    grad.addColorStop(0, 'rgba(251, 113, 133, 0.30)'); grad.addColorStop(1, 'rgba(251, 113, 133, 0.02)');
+    grad.addColorStop(0, rgbaTop); grad.addColorStop(1, rgbaBot);
     ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(pts[0][0], pad + ah); pts.forEach(([px, py]) => ctx.lineTo(px, py)); ctx.lineTo(pts[pts.length - 1][0], pad + ah); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)); ctx.stroke();
+    ctx.strokeStyle = strokeHex; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)); ctx.stroke();
+  }
+
+  function drawFilter() {
+    drawSingleFilterCurve('lpFilterCanvas', 'lowpass', globalParams.lpFilterEnabled, globalParams.lpFilterCutoff, globalParams.lpFilterResonance, '#fb7185', 'rgba(251, 113, 133, 0.30)', 'rgba(251, 113, 133, 0.02)');
+    drawSingleFilterCurve('hpFilterCanvas', 'highpass', globalParams.hpFilterEnabled, globalParams.hpFilterCutoff, globalParams.hpFilterResonance, '#38bdf8', 'rgba(56, 189, 248, 0.30)', 'rgba(56, 189, 248, 0.02)');
   }
 
   function drawVelCurve() {
@@ -2014,9 +2045,18 @@
     document.getElementById('loopBadge').style.display = z.loopEnabled ? '' : 'none';
     document.getElementById('revBadge').style.display = z.reverse ? '' : 'none';
     knobRegistry.loopCrossfade.box.classList.toggle('dimmed', !z.loopEnabled);
-    const filterOff = globalParams.filterMode === 'off';
-    knobRegistry.filterCutoff.box.classList.toggle('dimmed', filterOff);
-    knobRegistry.filterResonance.box.classList.toggle('dimmed', filterOff);
+
+    const lpBtn = document.getElementById('lpFilterBtn');
+    const hpBtn = document.getElementById('hpFilterBtn');
+    lpBtn.classList.toggle('active', globalParams.lpFilterEnabled);
+    lpBtn.textContent = globalParams.lpFilterEnabled ? 'ON' : 'OFF';
+    hpBtn.classList.toggle('active', globalParams.hpFilterEnabled);
+    hpBtn.textContent = globalParams.hpFilterEnabled ? 'ON' : 'OFF';
+
+    knobRegistry.lpFilterCutoff.box.classList.toggle('dimmed', !globalParams.lpFilterEnabled);
+    knobRegistry.lpFilterResonance.box.classList.toggle('dimmed', !globalParams.lpFilterEnabled);
+    knobRegistry.hpFilterCutoff.box.classList.toggle('dimmed', !globalParams.hpFilterEnabled);
+    knobRegistry.hpFilterResonance.box.classList.toggle('dimmed', !globalParams.hpFilterEnabled);
   }
 
   // Populate MIDI note selects
@@ -2163,8 +2203,11 @@
   document.getElementById('resetRegionBtn').addEventListener('click', () => {
     const z = currentZone(); z.sampleIn = 0; z.sampleOut = 1; z.loopBakedBuffer = null; syncKnob('sampleIn'); syncKnob('sampleOut'); drawWaveform();
   });
-  document.getElementById('filterModeSelect').addEventListener('change', (e) => {
-    globalParams.filterMode = e.target.value; syncModeStates(); drawFilter(); updateLiveVoices();
+  document.getElementById('lpFilterBtn').addEventListener('click', () => {
+    globalParams.lpFilterEnabled = !globalParams.lpFilterEnabled; syncModeStates(); drawFilter(); updateLiveVoices();
+  });
+  document.getElementById('hpFilterBtn').addEventListener('click', () => {
+    globalParams.hpFilterEnabled = !globalParams.hpFilterEnabled; syncModeStates(); drawFilter(); updateLiveVoices();
   });
 
   // Waveform mouse interactions
@@ -2518,7 +2561,6 @@
   }
 
   function saveSetToFile() {
-    const filterModeIdx = globalParams.filterMode === 'off' ? 0 : (globalParams.filterMode === 'highpass' ? 2 : 1);
     const payload = {
       format: 'ChromaSamplerSet',
       version: 1,
@@ -2529,9 +2571,12 @@
         decay: globalParams.decay,
         sustain: globalParams.sustain,
         release: globalParams.release,
-        filterMode: filterModeIdx,
-        filterCutoff: globalParams.filterCutoff,
-        filterResonance: globalParams.filterResonance,
+        lpFilterEnabled: globalParams.lpFilterEnabled,
+        lpFilterCutoff: globalParams.lpFilterCutoff,
+        lpFilterResonance: globalParams.lpFilterResonance,
+        hpFilterEnabled: globalParams.hpFilterEnabled,
+        hpFilterCutoff: globalParams.hpFilterCutoff,
+        hpFilterResonance: globalParams.hpFilterResonance,
         velSensitivity: globalParams.velSensitivity,
         velCurve: globalParams.velCurve,
         outputGainDb: globalParams.outputGainDb,
@@ -2593,17 +2638,28 @@
         if (typeof g.decay === 'number') globalParams.decay = clamp(g.decay, 0.001, 5);
         if (typeof g.sustain === 'number') globalParams.sustain = clamp(g.sustain, 0, 1);
         if (typeof g.release === 'number') globalParams.release = clamp(g.release, 0.005, 10);
-        if (g.filterMode !== undefined) {
-          if (typeof g.filterMode === 'string') globalParams.filterMode = g.filterMode;
-          else globalParams.filterMode = g.filterMode === 0 ? 'off' : (g.filterMode === 2 ? 'highpass' : 'lowpass');
+        if (g.lpFilterCutoff !== undefined || g.hpFilterCutoff !== undefined || g.lpFilterEnabled !== undefined || g.hpFilterEnabled !== undefined) {
+          globalParams.lpFilterEnabled = g.lpFilterEnabled !== undefined ? Boolean(g.lpFilterEnabled) : true;
+          globalParams.lpFilterCutoff = clamp(Number(g.lpFilterCutoff ?? 20000), 20, 20000);
+          globalParams.lpFilterResonance = clamp(Number(g.lpFilterResonance ?? 0.71), 0.5, 10);
+          globalParams.hpFilterEnabled = g.hpFilterEnabled !== undefined ? Boolean(g.hpFilterEnabled) : true;
+          globalParams.hpFilterCutoff = clamp(Number(g.hpFilterCutoff ?? 20), 20, 20000);
+          globalParams.hpFilterResonance = clamp(Number(g.hpFilterResonance ?? 0.71), 0.5, 10);
+        } else if (g.filterMode !== undefined) {
+          const fm = typeof g.filterMode === 'string' ? g.filterMode : (g.filterMode === 0 ? 'off' : (g.filterMode === 2 ? 'highpass' : 'lowpass'));
+          const cut = clamp(Number(g.filterCutoff ?? 20000), 20, 20000);
+          const res = clamp(Number(g.filterResonance ?? 0.71), 0.5, 10);
+          globalParams.lpFilterEnabled = fm === 'lowpass';
+          globalParams.lpFilterCutoff = fm === 'lowpass' ? cut : 20000;
+          globalParams.lpFilterResonance = fm === 'lowpass' ? res : 0.71;
+          globalParams.hpFilterEnabled = fm === 'highpass';
+          globalParams.hpFilterCutoff = fm === 'highpass' ? cut : 20;
+          globalParams.hpFilterResonance = fm === 'highpass' ? res : 0.71;
         }
-        if (typeof g.filterCutoff === 'number') globalParams.filterCutoff = clamp(g.filterCutoff, 20, 20000);
-        if (typeof g.filterResonance === 'number') globalParams.filterResonance = clamp(g.filterResonance, 0.5, 10);
         if (typeof g.velSensitivity === 'number') globalParams.velSensitivity = clamp(g.velSensitivity, 0, 1);
         if (typeof g.velCurve === 'number') globalParams.velCurve = clamp(g.velCurve, -1, 1);
         if (typeof g.outputGainDb === 'number') globalParams.outputGainDb = clamp(g.outputGainDb, -36, 12);
 
-        document.getElementById('filterModeSelect').value = globalParams.filterMode;
         document.getElementById('gainSlider').value = globalParams.outputGainDb;
         document.getElementById('gainVal').textContent = `${globalParams.outputGainDb > 0 ? '+' : ''}${globalParams.outputGainDb.toFixed(1)} dB`;
       }

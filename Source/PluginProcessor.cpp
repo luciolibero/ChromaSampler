@@ -28,14 +28,17 @@ ChromaSamplerAudioProcessor::ChromaSamplerAudioProcessor()
     paramDecay           = apvts.getRawParameterValue(chroma::ParamIDs::decay);
     paramSustain         = apvts.getRawParameterValue(chroma::ParamIDs::sustain);
     paramRelease         = apvts.getRawParameterValue(chroma::ParamIDs::release);
-    paramFilterMode      = apvts.getRawParameterValue(chroma::ParamIDs::filterMode);
-    paramFilterCutoff    = apvts.getRawParameterValue(chroma::ParamIDs::filterCutoff);
-    paramFilterResonance = apvts.getRawParameterValue(chroma::ParamIDs::filterResonance);
-    paramVelSensitivity  = apvts.getRawParameterValue(chroma::ParamIDs::velSensitivity);
-    paramVelCurve        = apvts.getRawParameterValue(chroma::ParamIDs::velCurve);
-    paramRootNote        = apvts.getRawParameterValue(chroma::ParamIDs::rootNote);
-    paramTune            = apvts.getRawParameterValue(chroma::ParamIDs::tune);
-    paramOutputGain      = apvts.getRawParameterValue(chroma::ParamIDs::outputGain);
+    paramLpFilterEnabled   = apvts.getRawParameterValue(chroma::ParamIDs::lpFilterEnabled);
+    paramLpFilterCutoff    = apvts.getRawParameterValue(chroma::ParamIDs::lpFilterCutoff);
+    paramLpFilterResonance = apvts.getRawParameterValue(chroma::ParamIDs::lpFilterResonance);
+    paramHpFilterEnabled   = apvts.getRawParameterValue(chroma::ParamIDs::hpFilterEnabled);
+    paramHpFilterCutoff    = apvts.getRawParameterValue(chroma::ParamIDs::hpFilterCutoff);
+    paramHpFilterResonance = apvts.getRawParameterValue(chroma::ParamIDs::hpFilterResonance);
+    paramVelSensitivity    = apvts.getRawParameterValue(chroma::ParamIDs::velSensitivity);
+    paramVelCurve          = apvts.getRawParameterValue(chroma::ParamIDs::velCurve);
+    paramRootNote          = apvts.getRawParameterValue(chroma::ParamIDs::rootNote);
+    paramTune              = apvts.getRawParameterValue(chroma::ParamIDs::tune);
+    paramOutputGain        = apvts.getRawParameterValue(chroma::ParamIDs::outputGain);
 
     // Initialize with one full-range default zone
     chroma::SampleZone defaultZone;
@@ -107,27 +110,26 @@ bool ChromaSamplerAudioProcessor::isBusesLayoutSupported(const BusesLayout& layo
 chroma::SamplerParamsSnapshot ChromaSamplerAudioProcessor::readCurrentParameters() const noexcept
 {
     chroma::SamplerParamsSnapshot snapshot;
-    if (paramSampleIn != nullptr)        snapshot.sampleIn        = paramSampleIn->load(std::memory_order_relaxed);
-    if (paramSampleOut != nullptr)       snapshot.sampleOut       = paramSampleOut->load(std::memory_order_relaxed);
-    if (paramLoopEnabled != nullptr)     snapshot.loopEnabled     = paramLoopEnabled->load(std::memory_order_relaxed) >= 0.5f;
-    if (paramLoopCrossfade != nullptr)   snapshot.loopCrossfade   = paramLoopCrossfade->load(std::memory_order_relaxed);
-    if (paramReverse != nullptr)         snapshot.reverse         = paramReverse->load(std::memory_order_relaxed) >= 0.5f;
-    if (paramAttack != nullptr)          snapshot.attack          = paramAttack->load(std::memory_order_relaxed);
-    if (paramDecay != nullptr)           snapshot.decay           = paramDecay->load(std::memory_order_relaxed);
-    if (paramSustain != nullptr)         snapshot.sustain         = paramSustain->load(std::memory_order_relaxed);
-    if (paramRelease != nullptr)         snapshot.release         = paramRelease->load(std::memory_order_relaxed);
-    if (paramFilterMode != nullptr)
-    {
-        const int modeIdx = std::clamp(static_cast<int>(std::lround(paramFilterMode->load(std::memory_order_relaxed))), 0, 2);
-        snapshot.filterMode = static_cast<chroma::FilterMode>(modeIdx);
-    }
-    if (paramFilterCutoff != nullptr)    snapshot.filterCutoff    = paramFilterCutoff->load(std::memory_order_relaxed);
-    if (paramFilterResonance != nullptr) snapshot.filterResonance = paramFilterResonance->load(std::memory_order_relaxed);
-    if (paramVelSensitivity != nullptr)  snapshot.velSensitivity  = paramVelSensitivity->load(std::memory_order_relaxed);
-    if (paramVelCurve != nullptr)        snapshot.velCurve        = paramVelCurve->load(std::memory_order_relaxed);
-    if (paramRootNote != nullptr)        snapshot.rootNote        = static_cast<int>(std::lround(paramRootNote->load(std::memory_order_relaxed)));
-    if (paramTune != nullptr)            snapshot.tuneSemitones   = paramTune->load(std::memory_order_relaxed);
-    if (paramOutputGain != nullptr)      snapshot.outputGainDb    = paramOutputGain->load(std::memory_order_relaxed);
+    if (paramSampleIn != nullptr)          snapshot.sampleIn          = paramSampleIn->load(std::memory_order_relaxed);
+    if (paramSampleOut != nullptr)         snapshot.sampleOut         = paramSampleOut->load(std::memory_order_relaxed);
+    if (paramLoopEnabled != nullptr)       snapshot.loopEnabled       = paramLoopEnabled->load(std::memory_order_relaxed) >= 0.5f;
+    if (paramLoopCrossfade != nullptr)     snapshot.loopCrossfade     = paramLoopCrossfade->load(std::memory_order_relaxed);
+    if (paramReverse != nullptr)           snapshot.reverse           = paramReverse->load(std::memory_order_relaxed) >= 0.5f;
+    if (paramAttack != nullptr)            snapshot.attack            = paramAttack->load(std::memory_order_relaxed);
+    if (paramDecay != nullptr)             snapshot.decay             = paramDecay->load(std::memory_order_relaxed);
+    if (paramSustain != nullptr)           snapshot.sustain           = paramSustain->load(std::memory_order_relaxed);
+    if (paramRelease != nullptr)           snapshot.release           = paramRelease->load(std::memory_order_relaxed);
+    if (paramLpFilterEnabled != nullptr)   snapshot.lpFilterEnabled   = paramLpFilterEnabled->load(std::memory_order_relaxed) >= 0.5f;
+    if (paramLpFilterCutoff != nullptr)    snapshot.lpFilterCutoff    = paramLpFilterCutoff->load(std::memory_order_relaxed);
+    if (paramLpFilterResonance != nullptr) snapshot.lpFilterResonance = paramLpFilterResonance->load(std::memory_order_relaxed);
+    if (paramHpFilterEnabled != nullptr)   snapshot.hpFilterEnabled   = paramHpFilterEnabled->load(std::memory_order_relaxed) >= 0.5f;
+    if (paramHpFilterCutoff != nullptr)    snapshot.hpFilterCutoff    = paramHpFilterCutoff->load(std::memory_order_relaxed);
+    if (paramHpFilterResonance != nullptr) snapshot.hpFilterResonance = paramHpFilterResonance->load(std::memory_order_relaxed);
+    if (paramVelSensitivity != nullptr)    snapshot.velSensitivity    = paramVelSensitivity->load(std::memory_order_relaxed);
+    if (paramVelCurve != nullptr)          snapshot.velCurve          = paramVelCurve->load(std::memory_order_relaxed);
+    if (paramRootNote != nullptr)          snapshot.rootNote          = static_cast<int>(std::lround(paramRootNote->load(std::memory_order_relaxed)));
+    if (paramTune != nullptr)              snapshot.tuneSemitones     = paramTune->load(std::memory_order_relaxed);
+    if (paramOutputGain != nullptr)        snapshot.outputGainDb      = paramOutputGain->load(std::memory_order_relaxed);
     return snapshot;
 }
 
@@ -1221,9 +1223,12 @@ bool ChromaSamplerAudioProcessor::saveSetToFile(const juce::File& file, juce::St
     globalObj->setProperty("decay", snap.decay);
     globalObj->setProperty("sustain", snap.sustain);
     globalObj->setProperty("release", snap.release);
-    globalObj->setProperty("filterMode", static_cast<int>(snap.filterMode));
-    globalObj->setProperty("filterCutoff", snap.filterCutoff);
-    globalObj->setProperty("filterResonance", snap.filterResonance);
+    globalObj->setProperty("lpFilterEnabled", snap.lpFilterEnabled);
+    globalObj->setProperty("lpFilterCutoff", snap.lpFilterCutoff);
+    globalObj->setProperty("lpFilterResonance", snap.lpFilterResonance);
+    globalObj->setProperty("hpFilterEnabled", snap.hpFilterEnabled);
+    globalObj->setProperty("hpFilterCutoff", snap.hpFilterCutoff);
+    globalObj->setProperty("hpFilterResonance", snap.hpFilterResonance);
     globalObj->setProperty("velSensitivity", snap.velSensitivity);
     globalObj->setProperty("velCurve", snap.velCurve);
     globalObj->setProperty("outputGainDb", snap.outputGainDb);
@@ -1329,8 +1334,21 @@ bool ChromaSamplerAudioProcessor::loadSetFromFile(const juce::File& file, juce::
         setApvtsPlain(chroma::ParamIDs::sustain, readFloat("sustain", 0.85f));
         setApvtsPlain(chroma::ParamIDs::release, readFloat("release", 0.150f));
 
-        if (gObj->hasProperty("filterMode"))
+        if (gObj->hasProperty("lpFilterCutoff") || gObj->hasProperty("hpFilterCutoff")
+            || gObj->hasProperty("lpFilterEnabled") || gObj->hasProperty("hpFilterEnabled"))
         {
+            const bool lpEn = gObj->hasProperty("lpFilterEnabled") ? static_cast<bool>(gObj->getProperty("lpFilterEnabled")) : true;
+            const bool hpEn = gObj->hasProperty("hpFilterEnabled") ? static_cast<bool>(gObj->getProperty("hpFilterEnabled")) : true;
+            setApvtsPlain(chroma::ParamIDs::lpFilterEnabled, lpEn ? 1.0f : 0.0f);
+            setApvtsPlain(chroma::ParamIDs::lpFilterCutoff, readFloat("lpFilterCutoff", 20000.0f));
+            setApvtsPlain(chroma::ParamIDs::lpFilterResonance, readFloat("lpFilterResonance", 0.71f));
+            setApvtsPlain(chroma::ParamIDs::hpFilterEnabled, hpEn ? 1.0f : 0.0f);
+            setApvtsPlain(chroma::ParamIDs::hpFilterCutoff, readFloat("hpFilterCutoff", 20.0f));
+            setApvtsPlain(chroma::ParamIDs::hpFilterResonance, readFloat("hpFilterResonance", 0.71f));
+        }
+        else if (gObj->hasProperty("filterMode"))
+        {
+            // Backward compatibility with legacy single-filter .chromaset files
             const auto fmVar = gObj->getProperty("filterMode");
             int modeIdx = 1;
             if (fmVar.isString())
@@ -1344,11 +1362,16 @@ bool ChromaSamplerAudioProcessor::loadSetFromFile(const juce::File& file, juce::
             {
                 modeIdx = std::clamp(static_cast<int>(fmVar), 0, 2);
             }
-            setApvtsPlain(chroma::ParamIDs::filterMode, static_cast<float>(modeIdx));
+            const float legacyCut  = readFloat("filterCutoff", 20000.0f);
+            const float legacyReso = readFloat("filterResonance", 0.71f);
+            setApvtsPlain(chroma::ParamIDs::lpFilterEnabled, modeIdx == 1 ? 1.0f : 0.0f);
+            setApvtsPlain(chroma::ParamIDs::lpFilterCutoff, modeIdx == 1 ? legacyCut : 20000.0f);
+            setApvtsPlain(chroma::ParamIDs::lpFilterResonance, modeIdx == 1 ? legacyReso : 0.71f);
+            setApvtsPlain(chroma::ParamIDs::hpFilterEnabled, modeIdx == 2 ? 1.0f : 0.0f);
+            setApvtsPlain(chroma::ParamIDs::hpFilterCutoff, modeIdx == 2 ? legacyCut : 20.0f);
+            setApvtsPlain(chroma::ParamIDs::hpFilterResonance, modeIdx == 2 ? legacyReso : 0.71f);
         }
 
-        setApvtsPlain(chroma::ParamIDs::filterCutoff, readFloat("filterCutoff", 20000.0f));
-        setApvtsPlain(chroma::ParamIDs::filterResonance, readFloat("filterResonance", 0.71f));
         setApvtsPlain(chroma::ParamIDs::velSensitivity, readFloat("velSensitivity", 0.75f));
         setApvtsPlain(chroma::ParamIDs::velCurve, readFloat("velCurve", 0.0f));
         setApvtsPlain(chroma::ParamIDs::outputGain, readFloat("outputGainDb", 0.0f));

@@ -20,21 +20,31 @@ void SamplerEngine::prepare(double sampleRate, int maxBlockSize) noexcept
     {
         voice.clear();
         voice.adsr.setSampleRate(hostSampleRate);
-        voice.svfFilter.prepare(spec);
-        voice.svfFilter.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
-        voice.svfFilter.setCutoffFrequency(20000.0f);
-        voice.svfFilter.setResonance(0.71f);
-        voice.svfFilter.reset();
+        voice.lpFilter.prepare(spec);
+        voice.lpFilter.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+        voice.lpFilter.setCutoffFrequency(20000.0f);
+        voice.lpFilter.setResonance(0.71f);
+        voice.lpFilter.reset();
+
+        voice.hpFilter.prepare(spec);
+        voice.hpFilter.setType(juce::dsp::StateVariableTPTFilterType::highpass);
+        voice.hpFilter.setCutoffFrequency(20.0f);
+        voice.hpFilter.setResonance(0.71f);
+        voice.hpFilter.reset();
     }
 
     smoothedOutputGain.reset(hostSampleRate, 0.015);
     smoothedOutputGain.setCurrentAndTargetValue(1.0f);
 
-    smoothedCutoff.reset(hostSampleRate, 0.015);
-    smoothedCutoff.setCurrentAndTargetValue(20000.0f);
+    smoothedLpCutoff.reset(hostSampleRate, 0.015);
+    smoothedLpCutoff.setCurrentAndTargetValue(20000.0f);
+    smoothedLpResonance.reset(hostSampleRate, 0.015);
+    smoothedLpResonance.setCurrentAndTargetValue(0.71f);
 
-    smoothedResonance.reset(hostSampleRate, 0.015);
-    smoothedResonance.setCurrentAndTargetValue(0.71f);
+    smoothedHpCutoff.reset(hostSampleRate, 0.015);
+    smoothedHpCutoff.setCurrentAndTargetValue(20.0f);
+    smoothedHpResonance.reset(hostSampleRate, 0.015);
+    smoothedHpResonance.setCurrentAndTargetValue(0.71f);
 
     sustainPedalDown = false;
     pitchBendSemitones = 0.0f;
@@ -193,16 +203,23 @@ void SamplerEngine::startVoiceForZone(int midiNote,
     chosen->adsr.noteOn();
 
     const float maxCutoff = static_cast<float>(std::min(20000.0, hostSampleRate * 0.45));
-    const float safeCutoff = std::clamp(params.filterCutoff, 20.0f, maxCutoff);
-    const float safeReso = std::clamp(params.filterResonance, 0.5f, 10.0f);
+    const float safeLpCutoff = std::clamp(params.lpFilterCutoff, 20.0f, maxCutoff);
+    const float safeLpReso   = std::clamp(params.lpFilterResonance, 0.5f, 10.0f);
+    const float safeHpCutoff = std::clamp(params.hpFilterCutoff, 20.0f, maxCutoff);
+    const float safeHpReso   = std::clamp(params.hpFilterResonance, 0.5f, 10.0f);
 
-    chosen->lastFilterMode = params.filterMode;
-    chosen->svfFilter.setType(params.filterMode == FilterMode::HighPass
-                                  ? juce::dsp::StateVariableTPTFilterType::highpass
-                                  : juce::dsp::StateVariableTPTFilterType::lowpass);
-    chosen->svfFilter.setCutoffFrequency(safeCutoff);
-    chosen->svfFilter.setResonance(safeReso);
-    chosen->svfFilter.reset();
+    const bool lpActive = params.lpFilterEnabled && (safeLpCutoff < maxCutoff - 1.0f || safeLpReso > 0.72f);
+    const bool hpActive = params.hpFilterEnabled && (safeHpCutoff > 20.05f || safeHpReso > 0.72f);
+
+    chosen->lastLpActive = lpActive;
+    chosen->lpFilter.setCutoffFrequency(safeLpCutoff);
+    chosen->lpFilter.setResonance(safeLpReso);
+    chosen->lpFilter.reset();
+
+    chosen->lastHpActive = hpActive;
+    chosen->hpFilter.setCutoffFrequency(safeHpCutoff);
+    chosen->hpFilter.setResonance(safeHpReso);
+    chosen->hpFilter.reset();
 
     lastVelocity.store(chosen->rawVelocity, std::memory_order_relaxed);
     lastVelocityCounter.fetch_add(1, std::memory_order_relaxed);
@@ -332,14 +349,23 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
     adsrParams.release = std::max(0.001f, params.release);
 
     const float maxCutoff = static_cast<float>(std::min(20000.0, hostSampleRate * 0.45));
-    const float targetCutoff = std::clamp(params.filterCutoff, 20.0f, maxCutoff);
-    const float targetReso = std::clamp(params.filterResonance, 0.5f, 10.0f);
-    smoothedCutoff.setTargetValue(targetCutoff);
-    smoothedResonance.setTargetValue(targetReso);
+    const float targetLpCutoff = std::clamp(params.lpFilterCutoff, 20.0f, maxCutoff);
+    const float targetLpReso   = std::clamp(params.lpFilterResonance, 0.5f, 10.0f);
+    const float targetHpCutoff = std::clamp(params.hpFilterCutoff, 20.0f, maxCutoff);
+    const float targetHpReso   = std::clamp(params.hpFilterResonance, 0.5f, 10.0f);
 
-    const float cutoffForBlock = smoothedCutoff.skip(numSamples);
-    const float resoForBlock = smoothedResonance.skip(numSamples);
-    const bool filterActive = (params.filterMode != FilterMode::Off);
+    smoothedLpCutoff.setTargetValue(targetLpCutoff);
+    smoothedLpResonance.setTargetValue(targetLpReso);
+    smoothedHpCutoff.setTargetValue(targetHpCutoff);
+    smoothedHpResonance.setTargetValue(targetHpReso);
+
+    const float lpCutoffForBlock = smoothedLpCutoff.skip(numSamples);
+    const float lpResoForBlock   = smoothedLpResonance.skip(numSamples);
+    const float hpCutoffForBlock = smoothedHpCutoff.skip(numSamples);
+    const float hpResoForBlock   = smoothedHpResonance.skip(numSamples);
+
+    const bool lpActive = params.lpFilterEnabled && (lpCutoffForBlock < maxCutoff - 1.0f || lpResoForBlock > 0.72f);
+    const bool hpActive = params.hpFilterEnabled && (hpCutoffForBlock > 20.05f || hpResoForBlock > 0.72f);
 
     for (auto& voice : voices)
     {
@@ -387,23 +413,23 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
         voice.pitchIncrement = computePitchIncrement(sampleData, voice.midiNote, voice.rootNote, voice.tuneSemitones);
         voice.velocityGain = computeVelocityGain(voice.rawVelocity, params.velSensitivity, params.velCurve);
 
-        if (filterActive)
+        if (hpActive)
         {
-            if (voice.lastFilterMode != params.filterMode)
-            {
-                voice.lastFilterMode = params.filterMode;
-                voice.svfFilter.setType(params.filterMode == FilterMode::HighPass
-                                            ? juce::dsp::StateVariableTPTFilterType::highpass
-                                            : juce::dsp::StateVariableTPTFilterType::lowpass);
-                voice.svfFilter.reset();
-            }
-            voice.svfFilter.setCutoffFrequency(cutoffForBlock);
-            voice.svfFilter.setResonance(resoForBlock);
+            if (!voice.lastHpActive)
+                voice.hpFilter.reset();
+            voice.hpFilter.setCutoffFrequency(hpCutoffForBlock);
+            voice.hpFilter.setResonance(hpResoForBlock);
         }
-        else
+        voice.lastHpActive = hpActive;
+
+        if (lpActive)
         {
-            voice.lastFilterMode = FilterMode::Off;
+            if (!voice.lastLpActive)
+                voice.lpFilter.reset();
+            voice.lpFilter.setCutoffFrequency(lpCutoffForBlock);
+            voice.lpFilter.setResonance(lpResoForBlock);
         }
+        voice.lastLpActive = lpActive;
 
         const float* srcL = sampleData.buffer.getReadPointer(0);
         const float* srcR = sampleData.buffer.getReadPointer(sampleChannels > 1 ? 1 : 0);
@@ -522,10 +548,16 @@ void SamplerEngine::renderSubBlock(juce::AudioBuffer<float>& outputBuffer,
                 }
             }
 
-            if (filterActive)
+            if (hpActive)
             {
-                sampleL = voice.svfFilter.processSample(0, sampleL);
-                sampleR = (outR != nullptr) ? voice.svfFilter.processSample(1, sampleR) : sampleL;
+                sampleL = voice.hpFilter.processSample(0, sampleL);
+                sampleR = (outR != nullptr) ? voice.hpFilter.processSample(1, sampleR) : sampleL;
+            }
+
+            if (lpActive)
+            {
+                sampleL = voice.lpFilter.processSample(0, sampleL);
+                sampleR = (outR != nullptr) ? voice.lpFilter.processSample(1, sampleR) : sampleL;
             }
 
             const float env = voice.adsr.getNextSample();

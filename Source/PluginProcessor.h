@@ -226,9 +226,12 @@ private:
     std::atomic<float>* paramDecay           = nullptr;
     std::atomic<float>* paramSustain         = nullptr;
     std::atomic<float>* paramRelease         = nullptr;
-    std::atomic<float>* paramFilterMode      = nullptr;
-    std::atomic<float>* paramFilterCutoff    = nullptr;
-    std::atomic<float>* paramFilterResonance = nullptr;
+    std::atomic<float>* paramLpFilterEnabled   = nullptr;
+    std::atomic<float>* paramLpFilterCutoff    = nullptr;
+    std::atomic<float>* paramLpFilterResonance = nullptr;
+    std::atomic<float>* paramHpFilterEnabled   = nullptr;
+    std::atomic<float>* paramHpFilterCutoff    = nullptr;
+    std::atomic<float>* paramHpFilterResonance = nullptr;
     std::atomic<float>* paramVelSensitivity  = nullptr;
     std::atomic<float>* paramVelCurve        = nullptr;
     std::atomic<float>* paramRootNote        = nullptr;
