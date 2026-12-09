@@ -10,12 +10,22 @@ on:
         description: 'Release tag name (e.g. v1.0.0)'
         required: true
         default: 'v1.0.0'
+      macos_windows_run_id:
+        description: 'Optional existing run ID to reuse macOS & Windows artifacts (skips rebuild)'
+        required: false
+        default: ''
+      linux_run_id:
+        description: 'Optional existing run ID to reuse Linux release-linux artifact (skips rebuild)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build-macos:
+    if: ${{ inputs.macos_windows_run_id == '' }}
     name: macOS (AU + VST3 + Standalone)
     runs-on: macos-15
     steps:
@@ -55,6 +65,7 @@ jobs:
           path: dist/ChromaSampler-macOS-AU-VST3-Standalone.zip
 
   build-windows:
+    if: ${{ inputs.macos_windows_run_id == '' }}
     name: Windows (VST3 + Standalone)
     runs-on: windows-latest
     steps:
@@ -85,6 +96,7 @@ jobs:
           path: dist/ChromaSampler-Windows-VST3-Standalone.zip
 
   build-linux:
+    if: ${{ inputs.linux_run_id == '' }}
     name: Linux (VST3 + Standalone)
     runs-on: ubuntu-24.04
     steps:
@@ -124,15 +136,33 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-macos, build-windows, build-linux]
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download All Build Artifacts
+      - name: Download Fresh Build Artifacts
+        if: ${{ inputs.macos_windows_run_id == '' && inputs.linux_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: Download Reused Verified Build Artifacts
+        if: ${{ inputs.macos_windows_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MW_RUN: ${{ inputs.macos_windows_run_id }}
+          LNX_RUN: ${{ inputs.linux_run_id }}
+        run: |
+          mkdir -p release-assets win-stage/ChromaSampler-Windows-VST3-Standalone
+          gh run download "${MW_RUN}" -n ChromaSampler-macOS -D release-assets
+          gh run download "${MW_RUN}" -n ChromaSampler-Windows -D win-stage/ChromaSampler-Windows-VST3-Standalone
+          (cd win-stage && zip -qr ../release-assets/ChromaSampler-Windows-VST3-Standalone.zip ChromaSampler-Windows-VST3-Standalone)
+          if [ -n "${LNX_RUN}" ]; then
+            gh run download "${LNX_RUN}" -n release-linux -D release-assets
+          fi
+          ls -lh release-assets
 
       - name: Publish GitHub Release
         env:
