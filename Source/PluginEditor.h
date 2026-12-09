@@ -190,6 +190,8 @@ private:
     bool lastObservedReverse = false;
     int gcTickCounter = 0;
     float memoryPulsePhase = 0.0f;
+    int lastObservedLowestKey = -1;
+    int lastObservedHighestKey = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChromaSamplerAudioProcessorEditor)
 };

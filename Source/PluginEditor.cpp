@@ -546,11 +546,12 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     addAndMakeVisible(velSensitivityKnob);
     addAndMakeVisible(velCurveKnob);
 
-    // Keyzone visual bar + MIDI keyboard (7 octaves: C0..C7 = MIDI 24..108)
+    // Keyzone visual bar + MIDI keyboard (full MIDI 0..127 scrollable, default view C0..C7)
     keyzoneBar.setDisplayRange(24, 108);
     addAndMakeVisible(keyzoneBar);
 
-    midiKeyboard.setAvailableRange(24, 108);
+    midiKeyboard.setAvailableRange(0, 127);
+    midiKeyboard.setScrollButtonsVisible(true);
     midiKeyboard.setLowestVisibleKey(24);
     midiKeyboard.setKeyWidth(18.0f);
     midiKeyboard.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xffdce2ec));
@@ -877,6 +878,24 @@ void ChromaSamplerAudioProcessorEditor::timerCallback()
         gcTickCounter = 0;
         audioProcessor.garbageCollectRetiredSamples();
     }
+
+    // Keep KeyzoneBar aligned with MidiKeyboardComponent when user scrolls octaves left/right
+    const int visLow = midiKeyboard.getLowestVisibleKey();
+    int visHigh = std::min(127, visLow + 84);
+    if (midiKeyboard.getWidth() > 40)
+    {
+        const int rightNote = midiKeyboard.getNoteAndVelocityAtPosition(
+            { static_cast<float>(midiKeyboard.getWidth() - 18),
+              static_cast<float>(midiKeyboard.getHeight() - 4) }).note;
+        if (rightNote > visLow)
+            visHigh = std::clamp(rightNote, visLow + 1, 127);
+    }
+    if (visLow != lastObservedLowestKey || visHigh != lastObservedHighestKey)
+    {
+        lastObservedLowestKey = visLow;
+        lastObservedHighestKey = visHigh;
+        keyzoneBar.setDisplayRange(visLow, visHigh);
+    }
 }
 
 void ChromaSamplerAudioProcessorEditor::paint(juce::Graphics& g)
@@ -1039,10 +1058,11 @@ void ChromaSamplerAudioProcessorEditor::resized()
 
     area.removeFromTop(pad);
 
-    // 5. Reserve bottom MIDI keyboard (7 octaves C0..C7 = 50 white keys) + KeyzoneBar right above it
+    // 5. Reserve bottom MIDI keyboard (full MIDI 0..127 scrollable, ~7 octaves visible at a time) + KeyzoneBar right above it
     auto keyboardArea = area.removeFromBottom(58);
     midiKeyboard.setKeyWidth(std::max(12.0f, static_cast<float>(keyboardArea.getWidth()) / 50.0f));
     midiKeyboard.setBounds(keyboardArea);
+    lastObservedLowestKey = -1;
     area.removeFromBottom(4);
     keyzoneBar.setBounds(area.removeFromBottom(24));
     area.removeFromBottom(pad);

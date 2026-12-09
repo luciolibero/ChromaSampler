@@ -2326,14 +2326,14 @@
   pcVel.addEventListener('input', () => { document.getElementById('pcVelVal').textContent = pcVel.value; });
 
   document.getElementById('octDownBtn').addEventListener('click', () => {
-    pcKeyBaseMidi = Math.max(12, pcKeyBaseMidi - 12);
-    keyboardOctaveBase = clamp(pcKeyBaseMidi - 36, 0, 55);
+    pcKeyBaseMidi = Math.max(0, pcKeyBaseMidi - 12);
+    keyboardOctaveBase = clamp(keyboardOctaveBase - 12, 0, 55);
     document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
     drawKeyzoneStrip(); renderKeyboard();
   });
   document.getElementById('octUpBtn').addEventListener('click', () => {
-    pcKeyBaseMidi = Math.min(96, pcKeyBaseMidi + 12);
-    keyboardOctaveBase = clamp(pcKeyBaseMidi - 36, 0, 55);
+    pcKeyBaseMidi = Math.min(108, pcKeyBaseMidi + 12);
+    keyboardOctaveBase = clamp(keyboardOctaveBase + 12, 0, 55);
     document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
     drawKeyzoneStrip(); renderKeyboard();
   });
