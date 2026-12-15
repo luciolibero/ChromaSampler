@@ -933,6 +933,37 @@ void testPerZoneMidiOutRoutingAndPanic()
     }
 }
 
+void testSampleInPreservesOutAndZoom()
+{
+    ChromaSamplerAudioProcessor proc;
+    proc.prepareToPlay(48000.0, 512);
+    proc.setZoneSampleData(0, makeConstantSample(4800, 0.5f, 48000.0));
+
+    auto* pIn  = proc.getAPVTS().getParameter(chroma::ParamIDs::sampleIn);
+    auto* pOut = proc.getAPVTS().getParameter(chroma::ParamIDs::sampleOut);
+    check(pIn != nullptr && pOut != nullptr, "sampleIn and sampleOut parameters exist");
+
+    if (pIn != nullptr && pOut != nullptr)
+    {
+        // Shorten OUT to 60%, then edit IN to 25%
+        pOut->setValueNotifyingHost(pOut->convertTo0to1(0.60f));
+        const uint32_t counterBeforeIn = proc.getSampleChangeCounter();
+
+        pIn->setValueNotifyingHost(pIn->convertTo0to1(0.25f));
+        const uint32_t counterAfterIn = proc.getSampleChangeCounter();
+
+        const auto snap = proc.readCurrentParameters();
+        checkNear(snap.sampleIn, 0.25f, 0.001f, "Editing sampleIn updates sampleIn to 25%");
+        checkNear(snap.sampleOut, 0.60f, 0.001f, "Editing sampleIn preserves sampleOut (60%) without resetting");
+        check(counterAfterIn == counterBeforeIn, "Editing sampleIn does not increment sampleChangeCounter (preserves waveform zoom)");
+
+        // Verify text-to-value percentage parsing ("25 %" / "25" -> 0.25)
+        checkNear(pIn->getValueForText("25 %"), 0.25f, 0.002f, "sampleIn parses '25 %' as 0.25");
+        checkNear(pIn->getValueForText("12.5"), 0.125f, 0.002f, "sampleIn parses '12.5' as 0.125");
+        checkNear(pOut->getValueForText("75%"), 0.75f, 0.002f, "sampleOut parses '75%' as 0.75");
+    }
+}
+
 } // namespace
 
 int main()
@@ -953,6 +984,7 @@ int main()
     testSaveAndLoadSetFile();
     testMemoryTelemetryAndMidiConfig();
     testPerZoneMidiOutRoutingAndPanic();
+    testSampleInPreservesOutAndZoom();
 
     std::cout << "ChromaSamplerTests finished: " << gPassed << " passed, " << gFailed << " failed.\n";
     return (gFailed == 0) ? 0 : 1;

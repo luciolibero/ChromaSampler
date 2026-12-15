@@ -28,6 +28,9 @@ WaveformDisplay::WaveformDisplay(juce::AudioProcessorValueTreeState& apvtsRef,
 
 void WaveformDisplay::setSample(SampleBufferPtr newSample)
 {
+    if (currentSample == newSample)
+        return;
+
     currentSample = std::move(newSample);
     viewStartNorm = 0.0;
     viewEndNorm = 1.0;

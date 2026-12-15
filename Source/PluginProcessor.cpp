@@ -352,20 +352,21 @@ void ChromaSamplerAudioProcessor::parameterChanged(const juce::String& parameter
     if (idx < 0 || idx >= static_cast<int>(editableZones.size()))
         return;
 
+    bool notifyUi = false;
     auto& zone = editableZones[static_cast<size_t>(idx)];
     if (parameterID == chroma::ParamIDs::sampleIn)           zone.sampleIn = newValue;
     else if (parameterID == chroma::ParamIDs::sampleOut)     zone.sampleOut = newValue;
     else if (parameterID == chroma::ParamIDs::loopEnabled)   zone.loopEnabled = (newValue >= 0.5f);
     else if (parameterID == chroma::ParamIDs::loopCrossfade) zone.loopCrossfade = newValue;
     else if (parameterID == chroma::ParamIDs::reverse)       zone.reverse = (newValue >= 0.5f);
-    else if (parameterID == chroma::ParamIDs::rootNote)      zone.rootNote = std::clamp(static_cast<int>(std::lround(newValue)), 0, 127);
+    else if (parameterID == chroma::ParamIDs::rootNote)    { zone.rootNote = std::clamp(static_cast<int>(std::lround(newValue)), 0, 127); notifyUi = true; }
     else if (parameterID == chroma::ParamIDs::tune)          zone.tuneSemitones = newValue;
     else return;
 
-    publishZonesSnapshot();
+    publishZonesSnapshot(notifyUi);
 }
 
-void ChromaSamplerAudioProcessor::publishZonesSnapshot()
+void ChromaSamplerAudioProcessor::publishZonesSnapshot(bool notifyUiStructure)
 {
     size_t totalBytes = 0;
     for (const auto& z : editableZones)
@@ -397,7 +398,8 @@ void ChromaSamplerAudioProcessor::publishZonesSnapshot()
     if (!editableZones.empty())
         selectedZoneId.store(editableZones[static_cast<size_t>(idx)].id, std::memory_order_release);
 
-    sampleChangeCounter.fetch_add(1, std::memory_order_release);
+    if (notifyUiStructure)
+        sampleChangeCounter.fetch_add(1, std::memory_order_release);
 }
 
 void ChromaSamplerAudioProcessor::syncSelectedZoneToApvts()

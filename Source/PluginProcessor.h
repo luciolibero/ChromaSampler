@@ -161,7 +161,7 @@ public:
 private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message) override;
-    void publishZonesSnapshot();
+    void publishZonesSnapshot(bool notifyUiStructure = true);
     void syncSelectedZoneToApvts();
     void enqueueMidiOutMessage(const juce::MidiMessage& msg, uint8_t portSlot) noexcept;
     void routeMidiOutInProcessBlock(const juce::MidiBuffer& midiMessages,

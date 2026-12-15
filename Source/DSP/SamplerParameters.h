@@ -97,6 +97,14 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         return juce::String(value * 100.0f, 1) + " %";
     };
 
+    auto percentParse = [](const juce::String& text) -> float {
+        const auto cleaned = text.trim().replace("%", "").trim();
+        const float parsed = cleaned.getFloatValue();
+        // Accept both percentage input (e.g. "25" or "25 %") and 0..1 fraction only if explicitly <= 1 with no '%' and decimal < 1?
+        // Since the box displays "0.0 %" .. "100.0 %", treat entered numbers as percentages (0..100 -> 0..1).
+        return std::clamp(parsed / 100.0f, 0.0f, 1.0f);
+    };
+
     auto timeFormat = [](float value, int) {
         if (value < 1.0f)
             return juce::String(value * 1000.0f, 1) + " ms";
@@ -115,14 +123,18 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         "Sample In",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.0001f),
         0.0f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction(percentFormat)
+            .withValueFromStringFunction(percentParse)));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { ParamIDs::sampleOut, 1 },
         "Sample Out",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.0001f),
         1.0f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction(percentFormat)
+            .withValueFromStringFunction(percentParse)));
 
     layout.add(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { ParamIDs::loopEnabled, 1 },
@@ -134,7 +146,9 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         "Loop Crossfade",
         juce::NormalisableRange<float>(0.0f, 0.45f, 0.001f),
         0.05f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction(percentFormat)
+            .withValueFromStringFunction(percentParse)));
 
     layout.add(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { ParamIDs::reverse, 1 },
@@ -161,7 +175,9 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         "Sustain",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
         0.85f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction(percentFormat)
+            .withValueFromStringFunction(percentParse)));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { ParamIDs::release, 1 },
@@ -220,7 +236,9 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         "Velocity Sensitivity",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
         0.75f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction(percentFormat)
+            .withValueFromStringFunction(percentParse)));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { ParamIDs::velCurve, 1 },
