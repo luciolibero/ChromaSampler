@@ -195,6 +195,35 @@ ChromaSamplerAudioProcessorEditor::ChromaSamplerAudioProcessorEditor(ChromaSampl
     loadSetButton.onClick = [this] { openLoadSetChooser(); };
     addAndMakeVisible(loadSetButton);
 
+    resetAllButton.setTooltip("Riporta al default tutte le impostazioni, i filtri, le zone e il routing MIDI");
+    resetAllButton.setColour(juce::TextButton::buttonColourId, chroma::Theme::accentAmber.withAlpha(0.18f));
+    resetAllButton.setColour(juce::TextButton::textColourOffId, chroma::Theme::accentAmber);
+    resetAllButton.onClick = [this]
+    {
+        auto safeThis = juce::Component::SafePointer<ChromaSamplerAudioProcessorEditor>(this);
+        juce::AlertWindow::showOkCancelBox(
+            juce::MessageBoxIconType::QuestionIcon,
+            "Ripristina Default",
+            "Vuoi riportare tutte le impostazioni, i filtri, le zone e il routing MIDI ai valori predefiniti?",
+            "Ripristina",
+            "Annulla",
+            this,
+            juce::ModalCallbackFunction::create([safeThis](int result)
+            {
+                if (result == 0 || safeThis == nullptr)
+                    return;
+                safeThis->audioProcessor.resetAllToDefaults();
+                safeThis->waveformDisplay.resetZoom();
+                safeThis->midiKeyboard.setLowestVisibleKey(24);
+                safeThis->lastObservedLowestKey = -1;
+                safeThis->refreshMidiDeviceLists();
+                safeThis->refreshSampleDisplay();
+                safeThis->fileInfoLabel.setColour(juce::Label::textColourId, chroma::Theme::accentAmber);
+                safeThis->fileInfoLabel.setText("Impostazioni ripristinate al default", juce::dontSendNotification);
+            }));
+    };
+    addAndMakeVisible(resetAllButton);
+
     rootNoteLabel.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
     rootNoteLabel.setColour(juce::Label::textColourId, chroma::Theme::textSecondary);
     rootNoteLabel.setJustificationType(juce::Justification::centredRight);
@@ -976,11 +1005,13 @@ void ChromaSamplerAudioProcessorEditor::resized()
         rootNoteBox.setBounds(rootCol.reduced(3, 12));
         h.removeFromRight(8);
 
-        loadSetButton.setBounds(h.removeFromRight(72).reduced(0, 12));
+        resetAllButton.setBounds(h.removeFromRight(64).reduced(0, 12));
         h.removeFromRight(4);
-        saveSetButton.setBounds(h.removeFromRight(72).reduced(0, 12));
+        loadSetButton.setBounds(h.removeFromRight(68).reduced(0, 12));
+        h.removeFromRight(4);
+        saveSetButton.setBounds(h.removeFromRight(68).reduced(0, 12));
         h.removeFromRight(6);
-        loadButton.setBounds(h.removeFromRight(96).reduced(0, 12));
+        loadButton.setBounds(h.removeFromRight(92).reduced(0, 12));
     }
 
     area.removeFromTop(pad);

@@ -675,6 +675,7 @@
         <input id="setNameInput" class="set-name-input" type="text" value="MySet" placeholder="Nome Set" />
         <button id="saveSetBtn" class="btn sm primary">Salva Set</button>
         <button id="loadSetBtn" class="btn sm">Carica Set</button>
+        <button id="resetAllBtn" class="btn sm" style="border-color:rgba(245,158,11,0.55);color:var(--amber);background:rgba(245,158,11,0.14)" title="Riporta al default tutte le impostazioni, i filtri, le zone e il routing MIDI">Default</button>
       </div>
 
       <div class="inline-ctrl">
@@ -2711,8 +2712,62 @@
     }
   }
 
+  function resetAllToDefaults() {
+    triggerPanic();
+
+    globalParams.attack = 0.005;
+    globalParams.decay = 0.200;
+    globalParams.sustain = 0.85;
+    globalParams.release = 0.150;
+    globalParams.lpFilterEnabled = true;
+    globalParams.lpFilterCutoff = 20000;
+    globalParams.lpFilterResonance = 0.71;
+    globalParams.hpFilterEnabled = true;
+    globalParams.hpFilterCutoff = 20;
+    globalParams.hpFilterResonance = 0.71;
+    globalParams.velSensitivity = 0.75;
+    globalParams.velCurve = 0.0;
+    globalParams.outputGainDb = 0.0;
+
+    document.getElementById('gainSlider').value = 0;
+    document.getElementById('gainVal').textContent = '0.0 dB';
+
+    zones.length = 0;
+    nextZoneId = 1;
+    zones.push(createZoneObj(0, 127, 60, 'Zona 1'));
+    selectedZoneIdx = 0;
+
+    document.getElementById('setNameInput').value = 'MySet';
+
+    selectedMidiInId = 'all';
+    selectedMidiOutId = '';
+    if (midiInSelect) midiInSelect.value = 'all';
+    if (midiOutSelect) midiOutSelect.value = '';
+
+    viewStart = 0.0;
+    viewEnd = 1.0;
+    keyboardOctaveBase = 24;
+    pcKeyBaseMidi = 60;
+    document.getElementById('octLabel').textContent = midiToName(pcKeyBaseMidi);
+    pcVel.value = 100;
+    document.getElementById('pcVelVal').textContent = '100';
+
+    refreshZoneUi();
+    updateMidiPillStatus();
+    drawAdsr();
+    drawFilter();
+    drawVelCurve();
+    updateLiveVoices();
+    document.getElementById('fileStatus').textContent = 'Impostazioni ripristinate al default';
+  }
+
   document.getElementById('saveSetBtn').addEventListener('click', saveSetToFile);
   document.getElementById('loadSetBtn').addEventListener('click', () => document.getElementById('setFileInput').click());
+  document.getElementById('resetAllBtn').addEventListener('click', () => {
+    if (window.confirm('Vuoi riportare tutte le impostazioni, i filtri, le zone e il routing MIDI ai valori predefiniti?')) {
+      resetAllToDefaults();
+    }
+  });
   document.getElementById('setFileInput').addEventListener('change', (e) => {
     if (e.target.files[0]) loadSetFromFile(e.target.files[0]);
     e.target.value = '';

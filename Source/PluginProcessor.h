@@ -129,6 +129,7 @@ public:
     void sendProgramChangeForZone(int index);
     void sendAllZoneProgramChanges();
     void triggerPanic();
+    void resetAllToDefaults();
 
     /**
      * Drains queued MIDI messages from the audio thread and transmits them to the

@@ -81,6 +81,7 @@ private:
     juce::TextButton loadButton { "Load Sample" };
     juce::TextButton saveSetButton { "Save Set" };
     juce::TextButton loadSetButton { "Load Set" };
+    juce::TextButton resetAllButton { "Default" };
     juce::Label rootNoteLabel { {}, "ROOT" };
     juce::ComboBox rootNoteBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootNoteAttachment;

@@ -1489,6 +1489,51 @@ bool ChromaSamplerAudioProcessor::loadSetFromFile(const juce::File& file, juce::
     return true;
 }
 
+void ChromaSamplerAudioProcessor::resetAllToDefaults()
+{
+    triggerPanic();
+    engine.reset();
+
+    // Restore every APVTS parameter to its declared default value
+    isSyncingZoneToApvts.store(true, std::memory_order_release);
+    for (auto* param : getParameters())
+    {
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param))
+            ranged->setValueNotifyingHost(ranged->getDefaultValue());
+    }
+    isSyncingZoneToApvts.store(false, std::memory_order_release);
+
+    // Reset multi-zone list back to a single clean default zone
+    for (const auto& old : editableZones)
+        if (old.sample)
+            retiredSamples.push_back(old.sample);
+
+    editableZones.clear();
+    nextZoneId = 2;
+
+    chroma::SampleZone defaultZone;
+    defaultZone.id = 1;
+    defaultZone.name = "Zone 1";
+    defaultZone.lowNote = 0;
+    defaultZone.highNote = 127;
+    defaultZone.rootNote = 60;
+    editableZones.push_back(std::move(defaultZone));
+
+    selectedZoneIndex.store(0, std::memory_order_release);
+    selectedZoneId.store(1, std::memory_order_release);
+
+    // Reset MIDI routing to defaults (Host/DAW IN, Global OUT Off, Ch 1)
+    selectMidiInputDevice({});
+    selectMidiOutputDevice({});
+    setMidiOutputChannel(1);
+    missingMidiDevicesSummary.clear();
+
+    refreshPerZoneMidiPorts();
+    syncSelectedZoneToApvts();
+    publishZonesSnapshot(true);
+    garbageCollectRetiredSamples();
+}
+
 juce::AudioProcessorEditor* ChromaSamplerAudioProcessor::createEditor()
 {
     return new ChromaSamplerAudioProcessorEditor(*this);

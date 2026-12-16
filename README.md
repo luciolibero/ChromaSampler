@@ -13,8 +13,9 @@ Plugin campionatore cromatico multi-zona polifonico sviluppato in **C++20** con 
   - **Sicurezza Live**: velocity originale (`1–127`), inoltro deduplicato di Sustain (`CC64`), Pitch Bend e Mod Wheel (`CC1`), tracking anti-note incastrate su cambi live e pulsante **`PANIC`** (silenzia subito audio e invia `Sustain Off` + `All Notes Off` su tutte le porte MIDI OUT).
 - **Indicatore di Memoria Satura (`RAM` Meter)**:
   - Barra live in tempo reale della memoria RAM occupata dai campioni audio rispetto al budget consigliato (`512 MB` desktop, `256 MB` mobile in Standalone Web), con 3 stati visivi: **verde** normale (`< 70%`), **ambra `RAM ALTA`** (`>= 70%`) e **rosso lampeggiante `MEMORIA SATURA!`** (`>= 90%`).
-- **Salvataggio e Richiamo Set (`.chromaset`)**:
-  - Pulsanti **Save Set** / **Load Set** per salvare e richiamare in qualsiasi momento l'intero schema multi-zona (tutte le zone, intervalli `LOW–HIGH`, `Root`, `In/Out`, `Loop`, `Reverse`, `ADSR`, `Filtro`, `Velocity`, **routing MIDI OUT per zona** e campioni audio incorporati in WAV Base64 — **100% compatibile tra plugin C++ VST3/AU e Standalone HTML**).
+- **Salvataggio, Richiamo Set (`.chromaset`) e Reset `Default`**:
+  - Pulsanti **Save Set** / **Load Set** per salvare e richiamare in qualsiasi momento l'intero schema multi-zona (tutte le zone, intervalli `LOW–HIGH`, `Root`, `In/Out`, `Loop`, `Reverse`, `ADSR`, `Filtro LP/HP`, `Velocity`, **routing MIDI OUT per zona** e campioni audio incorporati in WAV Base64 — **100% compatibile tra plugin C++ VST3/AU e Standalone HTML**).
+  - Pulsante **`Default`** (con finestra di conferma) per riportare in un click tutte le impostazioni, i filtri LP/HP, l'ADSR, la velocity, le zone e il routing MIDI ai valori predefiniti di fabbrica.
 - **Multi-Zone Key Mapping (Split & Layer fino a 16 zone)**:
   - Carica più campioni audio in zone separate, ciascuna con il proprio intervallo di note **`LOW – HIGH`**, **`Root Note`**, **`Tune`**, **`Volume`**, **`In/Out`**, **`Loop + Crossfade`** e **`Reverse`**.
   - Barra **Keyzone interattiva** sopra la tastiera MIDI (`C0–C7` su plugin/app nativa, `C0–C6` estendibile con `-8va/+8va` su Standalone Web) con colori distinti per zona e bordi sinistro/destro trascinabili per impostare gli intervalli a vista (supporta sia tastiera divisa in split sia layer sovrapposti).

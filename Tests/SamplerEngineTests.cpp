@@ -964,6 +964,91 @@ void testSampleInPreservesOutAndZoom()
     }
 }
 
+void testResetAllToDefaults()
+{
+    ChromaSamplerAudioProcessor proc;
+    proc.prepareToPlay(48000.0, 512);
+
+    auto setP = [&](const char* id, float v)
+    {
+        if (auto* p = proc.getAPVTS().getParameter(id))
+            p->setValueNotifyingHost(p->convertTo0to1(v));
+    };
+
+    // Mutate parameters, add extra zone with sample, and configure MIDI routing
+    proc.setZoneSampleData(0, makeConstantSample(4800, 0.5f, 48000.0));
+    proc.setZoneRange(0, 36, 59);
+    proc.addZone();
+    proc.setZoneSampleData(1, makeConstantSample(2400, 0.4f, 48000.0));
+    proc.setZoneRange(1, 60, 84);
+    proc.setZoneOutputMode(1, chroma::ZoneOutputMode::AudioAndMidi);
+    proc.setZoneMidiOutChannel(1, 7);
+    proc.setZoneMidiTranspose(1, 12);
+    proc.setZoneMidiProgram(1, 25);
+    proc.setZoneGainDb(1, -6.0f);
+    proc.setMidiOutputChannel(9);
+
+    setP(chroma::ParamIDs::sampleIn, 0.25f);
+    setP(chroma::ParamIDs::sampleOut, 0.70f);
+    setP(chroma::ParamIDs::loopEnabled, 1.0f);
+    setP(chroma::ParamIDs::loopCrossfade, 0.30f);
+    setP(chroma::ParamIDs::reverse, 1.0f);
+    setP(chroma::ParamIDs::rootNote, 48.0f);
+    setP(chroma::ParamIDs::tune, 7.5f);
+    setP(chroma::ParamIDs::attack, 0.45f);
+    setP(chroma::ParamIDs::decay, 1.2f);
+    setP(chroma::ParamIDs::sustain, 0.3f);
+    setP(chroma::ParamIDs::release, 2.5f);
+    setP(chroma::ParamIDs::lpFilterEnabled, 0.0f);
+    setP(chroma::ParamIDs::lpFilterCutoff, 1200.0f);
+    setP(chroma::ParamIDs::lpFilterResonance, 4.5f);
+    setP(chroma::ParamIDs::hpFilterEnabled, 0.0f);
+    setP(chroma::ParamIDs::hpFilterCutoff, 600.0f);
+    setP(chroma::ParamIDs::hpFilterResonance, 3.2f);
+    setP(chroma::ParamIDs::velSensitivity, 0.15f);
+    setP(chroma::ParamIDs::velCurve, -0.75f);
+    setP(chroma::ParamIDs::outputGain, -12.0f);
+
+    proc.resetAllToDefaults();
+
+    const auto snap = proc.readCurrentParameters();
+    checkNear(snap.sampleIn, 0.0f, 0.001f, "Reset restores sampleIn to 0.0");
+    checkNear(snap.sampleOut, 1.0f, 0.001f, "Reset restores sampleOut to 1.0");
+    check(snap.loopEnabled == false, "Reset restores loopEnabled to false");
+    checkNear(snap.loopCrossfade, 0.05f, 0.002f, "Reset restores loopCrossfade to 0.05");
+    check(snap.reverse == false, "Reset restores reverse to false");
+    check(snap.rootNote == 60, "Reset restores rootNote to 60 (C3)");
+    checkNear(snap.tuneSemitones, 0.0f, 0.01f, "Reset restores tune to 0.0");
+    checkNear(snap.attack, 0.005f, 0.002f, "Reset restores attack to 0.005s");
+    checkNear(snap.decay, 0.200f, 0.005f, "Reset restores decay to 0.200s");
+    checkNear(snap.sustain, 0.85f, 0.005f, "Reset restores sustain to 0.85");
+    checkNear(snap.release, 0.150f, 0.005f, "Reset restores release to 0.150s");
+    check(snap.lpFilterEnabled == true, "Reset restores lpFilterEnabled to true");
+    checkNear(snap.lpFilterCutoff, 20000.0f, 20.0f, "Reset restores lpFilterCutoff to 20000 Hz");
+    checkNear(snap.lpFilterResonance, 0.71f, 0.02f, "Reset restores lpFilterResonance to 0.71");
+    check(snap.hpFilterEnabled == true, "Reset restores hpFilterEnabled to true");
+    checkNear(snap.hpFilterCutoff, 20.0f, 1.0f, "Reset restores hpFilterCutoff to 20 Hz");
+    checkNear(snap.hpFilterResonance, 0.71f, 0.02f, "Reset restores hpFilterResonance to 0.71");
+    checkNear(snap.velSensitivity, 0.75f, 0.005f, "Reset restores velSensitivity to 0.75");
+    checkNear(snap.velCurve, 0.0f, 0.01f, "Reset restores velCurve to 0.0");
+    checkNear(snap.outputGainDb, 0.0f, 0.05f, "Reset restores outputGainDb to 0.0 dB");
+
+    auto zs = proc.getZonesSnapshot();
+    check(zs != nullptr && zs->size() == 1, "Reset restores single default Zone 1");
+    if (zs && zs->size() == 1)
+    {
+        check((*zs)[0].lowNote == 0 && (*zs)[0].highNote == 127, "Reset Zone 1 covers full MIDI range [0..127]");
+        check((*zs)[0].rootNote == 60, "Reset Zone 1 rootNote is 60");
+        check((*zs)[0].outputMode == chroma::ZoneOutputMode::AudioOnly, "Reset Zone 1 outputMode is AudioOnly");
+        checkNear((*zs)[0].gainDb, 0.0f, 0.01f, "Reset Zone 1 gainDb is 0.0 dB");
+        check(!(*zs)[0].hasValidSample(), "Reset Zone 1 has no sample loaded");
+    }
+    check(proc.getTotalSampleMemoryBytes() == 0, "Reset clears total sample memory to 0 bytes");
+    check(proc.getMidiOutputChannel() == 1, "Reset restores MIDI output channel to 1");
+    check(proc.getSelectedMidiInputIdentifier().isEmpty(), "Reset clears MIDI input device to default");
+    check(proc.getSelectedMidiOutputIdentifier().isEmpty(), "Reset clears MIDI output device to default");
+}
+
 } // namespace
 
 int main()
@@ -985,6 +1070,7 @@ int main()
     testMemoryTelemetryAndMidiConfig();
     testPerZoneMidiOutRoutingAndPanic();
     testSampleInPreservesOutAndZoom();
+    testResetAllToDefaults();
 
     std::cout << "ChromaSamplerTests finished: " << gPassed << " passed, " << gFailed << " failed.\n";
     return (gFailed == 0) ? 0 : 1;
